@@ -7,7 +7,6 @@ use std::{
 use walkdir::WalkDir;
 
 const VST3_PATH: &str = r"C:\Program Files\Common Files\VST3_TEST";
-const VST3_DISABLED_PATH: &str = r"C:\Program Files\Common Files\VST3_TEST_DISABLED";
 
 struct PluginList {
     plugins: Vec<Plugin>,
@@ -88,7 +87,16 @@ impl Plugin {
             PluginState::Disabled => Err("This plugin is already disabled."),
             PluginState::Enabled => {
                 let current_path = &self.path;
-                let disabled_path = PathBuf::from(VST3_DISABLED_PATH);
+                let enabled_path = Path::new(VST3_PATH);
+                let disabled_path = {
+                    let mut new_name = enabled_path
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned();
+                    new_name.push_str("_DISABLED");
+                    enabled_path.with_file_name(new_name)
+                };
                 if current_path == &disabled_path {
                     return Err("This plugin is already disabled.");
                 }
@@ -115,15 +123,20 @@ impl Plugin {
             PluginState::Disabled => {
                 let current_path = &self.path;
                 let enabled_path = PathBuf::from(VST3_PATH);
+                let disabled_path = {
+                    let mut new_name = enabled_path
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned();
+                    new_name.push_str("_DISABLED");
+                    enabled_path.with_file_name(new_name)
+                };
                 if current_path == &enabled_path {
                     return Err("This plugin is already enabled.");
                 }
                 // fs::create_dir_all(&enabled_path);
-                let new_path = enabled_path.join(
-                    current_path
-                        .strip_prefix(Path::new(VST3_DISABLED_PATH))
-                        .unwrap(),
-                );
+                let new_path = enabled_path.join(current_path.strip_prefix(disabled_path).unwrap());
                 let _ = fs::create_dir_all(new_path.parent().unwrap());
                 let rename = fs::rename(&current_path, &new_path);
                 // println!("{:?}", new_path);
@@ -153,11 +166,13 @@ impl PluginList {
             staged_enabled: 0,
         };
         plugin_list.update_counts();
+        plugin_list.sort();
         plugin_list
     }
     fn add(&mut self, plugins: Vec<Plugin>) {
         self.plugins.extend(plugins);
         self.update_counts();
+        self.sort();
     }
     fn update_counts(&mut self) {
         self.enabled = self
@@ -186,15 +201,19 @@ impl PluginList {
                 self.plugins.sort_by(|a, b| b.name.cmp(&a.name))
             }
             SortColumn::Status(SortOrder::Ascending) => {
+                self.plugins.sort_by(|a, b| a.name.cmp(&b.name));
                 self.plugins.sort_by(|a, b| a.state.cmp(&b.state));
             }
             SortColumn::Status(SortOrder::Descending) => {
+                self.plugins.sort_by(|a, b| a.name.cmp(&b.name));
                 self.plugins.sort_by(|a, b| b.state.cmp(&a.state));
             }
             SortColumn::Staged(SortOrder::Ascending) => {
+                self.plugins.sort_by(|a, b| a.name.cmp(&b.name));
                 self.plugins.sort_by(|a, b| b.staged.cmp(&a.staged));
             }
             SortColumn::Staged(SortOrder::Descending) => {
+                self.plugins.sort_by(|a, b| a.name.cmp(&b.name));
                 self.plugins.sort_by(|a, b| a.staged.cmp(&b.staged));
             }
         }
@@ -212,6 +231,76 @@ impl PluginList {
             };
         }
         self.update_counts();
+        self.sort();
+    }
+    fn clear(&mut self) {
+        self.plugins.clear();
+    }
+    fn scan(&mut self, path: &PathBuf, plugin_format: &PluginFormat) {
+        if !path.exists() {
+            return todo!();
+        }
+        fn scan_dir(
+            path: &PathBuf,
+            plugin_state: &PluginState,
+            plugin_format: &PluginFormat,
+        ) -> Vec<Plugin> {
+            let mut plugins: Vec<Plugin> = Vec::new();
+            let extension = match plugin_format {
+                PluginFormat::VST3 => ".vst3",
+                _ => "",
+            };
+            // IMPLEMENT IN WALKDIR - Switch to .filter_entry()
+            let mut directory_iterator = WalkDir::new(path).into_iter();
+
+            loop {
+                let entry = match directory_iterator.next() {
+                    None => break,
+                    Some(Ok(e)) => e,
+                    Some(Err(_)) => continue,
+                };
+                let plugin_path = entry.path();
+                // FUNCTION TO CHECK EXTENSION
+                if entry
+                    .file_name()
+                    .to_str()
+                    .unwrap_or("")
+                    .ends_with(extension)
+                {
+                    // println!("Plugin Found: {}", entry.path().display());
+                    plugins.push(Plugin::new(
+                        plugin_path
+                            .file_stem()
+                            .unwrap()
+                            .to_string_lossy()
+                            .into_owned(),
+                        *plugin_format,
+                        plugin_path.to_path_buf(),
+                        *plugin_state,
+                        None,
+                        None,
+                        None,
+                        false,
+                    ));
+                    if entry.file_type().is_dir() {
+                        directory_iterator.skip_current_dir();
+                    } // This is the magic "stop scanning deeper" button
+                }
+            }
+            plugins
+        }
+        self.add(scan_dir(path, &PluginState::Enabled, plugin_format));
+        if let Some(folder_name) = path.file_name() {
+            let mut new_name = folder_name.to_string_lossy().into_owned();
+            new_name.push_str("_DISABLED");
+            if path.with_file_name(&new_name).exists() {
+                self.add(scan_dir(
+                    &path.with_file_name(new_name),
+                    &PluginState::Disabled,
+                    plugin_format,
+                ));
+            }
+        }
     }
 }
 
@@ -262,6 +351,11 @@ impl eframe::App for AppState {
             .show(ctx, |ui| {
                 // ui.add_space(4.0); // Visual padding
                 ui.horizontal(|ui| {
+                    if ui.button("Rescan Plugins").clicked() {
+                        self.plugin_list.clear();
+                        self.plugin_list
+                            .scan(&PathBuf::from(VST3_PATH), &PluginFormat::VST3);
+                    }
                     ui.label(format!(
                         "{} enabled plugins. {} disabled plugins.",
                         self.plugin_list.enabled, self.plugin_list.disabled
@@ -351,9 +445,7 @@ impl eframe::App for AppState {
                         row.col(|ui| {
                             if ui.checkbox(&mut plugin.staged, "").changed() {
                                 update_counts = true;
-                                if let SortColumn::Staged(_) = self.plugin_list.sort {
-                                    update_sorts = true;
-                                }
+                                update_sorts = true;
                             }
                         });
                     });
@@ -370,16 +462,9 @@ impl eframe::App for AppState {
 
 fn main() -> Result<(), eframe::Error> {
     let path = PathBuf::from(VST3_PATH);
-    let disabled_path = PathBuf::from(VST3_DISABLED_PATH);
 
     let mut plugin_list = PluginList::default();
-    plugin_list.add(scan_plugins(&path, &PluginFormat::VST3));
-    // plugin_list.add(scan_plugins(
-    //     &disabled_path,
-    //     &PluginState::Disabled,
-    //     &PluginFormat::VST3,
-    // ));
-    // plugin_list.sort(&SortColumn::Name(SortOrder::Ascending));
+    plugin_list.scan(&path, &PluginFormat::VST3);
 
     let ui_options = eframe::NativeOptions::default();
 
@@ -388,72 +473,4 @@ fn main() -> Result<(), eframe::Error> {
         ui_options,
         Box::new(|_cc| Ok(Box::new(AppState::new(plugin_list)))),
     )
-}
-
-fn scan_plugins(path: &PathBuf, plugin_format: &PluginFormat) -> Vec<Plugin> {
-    if !path.exists() {
-        return todo!();
-    }
-    fn scan_dir(
-        path: &PathBuf,
-        plugin_state: &PluginState,
-        plugin_format: &PluginFormat,
-    ) -> Vec<Plugin> {
-        let mut plugins: Vec<Plugin> = Vec::new();
-        let extension = match plugin_format {
-            PluginFormat::VST3 => ".vst3",
-            _ => "",
-        };
-        // IMPLEMENT IN WALKDIR - Switch to .filter_entry()
-        let mut directory_iterator = WalkDir::new(path).into_iter();
-
-        loop {
-            let entry = match directory_iterator.next() {
-                None => break,
-                Some(Ok(e)) => e,
-                Some(Err(_)) => continue,
-            };
-            let plugin_path = entry.path();
-            // FUNCTION TO CHECK EXTENSION
-            if entry
-                .file_name()
-                .to_str()
-                .unwrap_or("")
-                .ends_with(extension)
-            {
-                // println!("Plugin Found: {}", entry.path().display());
-                plugins.push(Plugin::new(
-                    plugin_path
-                        .file_stem()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned(),
-                    *plugin_format,
-                    plugin_path.to_path_buf(),
-                    *plugin_state,
-                    None,
-                    None,
-                    None,
-                    false,
-                ));
-                if entry.file_type().is_dir() {
-                    directory_iterator.skip_current_dir();
-                } // This is the magic "stop scanning deeper" button
-            }
-        }
-        plugins
-    }
-    let mut plugin_list: Vec<Plugin> = scan_dir(path, &PluginState::Enabled, plugin_format);
-    if let Some(folder_name) = path.file_name() {
-        let mut new_name = folder_name.to_string_lossy().into_owned();
-        new_name.push_str("_DISABLED");
-        if path.with_file_name(&new_name).exists() {
-            plugin_list.extend(scan_dir(
-                &path.with_file_name(new_name),
-                &PluginState::Disabled,
-                plugin_format,
-            ));
-        }
-    }
-    plugin_list
 }
