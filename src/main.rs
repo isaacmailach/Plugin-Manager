@@ -11,6 +11,7 @@ const VST3_DISABLED_PATH: &str = r"C:\Program Files\Common Files\VST3_TEST_DISAB
 
 struct PluginList {
     plugins: Vec<Plugin>,
+    sort: SortColumn,
     enabled: usize,
     staged_disabled: usize,
     disabled: usize,
@@ -25,11 +26,11 @@ struct Plugin {
     state: PluginState,
     vendor: Option<String>,
     version: Option<String>,
-    categroies: Option<Vec<String>>,
+    categories: Option<Vec<String>>,
     staged: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 enum PluginFormat {
     VST3,
     VST2,
@@ -37,7 +38,7 @@ enum PluginFormat {
     CLAP,
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Eq, PartialEq, PartialOrd, Ord)]
 enum PluginState {
     Enabled,
     Disabled,
@@ -54,7 +55,6 @@ enum SortOrder {
 }
 struct AppState {
     plugin_list: PluginList,
-    sort: SortColumn,
     error: Option<AppError>,
 }
 enum AppError {
@@ -69,7 +69,7 @@ impl Plugin {
         state: PluginState,
         vendor: Option<String>,
         version: Option<String>,
-        categroies: Option<Vec<String>>,
+        categories: Option<Vec<String>>,
         staged: bool,
     ) -> Self {
         Self {
@@ -79,7 +79,7 @@ impl Plugin {
             state,
             vendor,
             version,
-            categroies,
+            categories,
             staged,
         }
     }
@@ -146,6 +146,7 @@ impl PluginList {
     fn new(plugins: Vec<Plugin>) -> Self {
         let mut plugin_list = Self {
             plugins,
+            sort: SortColumn::Name(SortOrder::Ascending),
             enabled: 0,
             staged_disabled: 0,
             disabled: 0,
@@ -177,7 +178,26 @@ impl PluginList {
             .count();
     }
     fn sort(&mut self) {
-        self.plugins.sort_by(|a, b| a.name.cmp(&b.name));
+        match self.sort {
+            SortColumn::Name(SortOrder::Ascending) => {
+                self.plugins.sort_by(|a, b| a.name.cmp(&b.name))
+            }
+            SortColumn::Name(SortOrder::Descending) => {
+                self.plugins.sort_by(|a, b| b.name.cmp(&a.name))
+            }
+            SortColumn::Status(SortOrder::Ascending) => {
+                self.plugins.sort_by(|a, b| a.state.cmp(&b.state));
+            }
+            SortColumn::Status(SortOrder::Descending) => {
+                self.plugins.sort_by(|a, b| b.state.cmp(&a.state));
+            }
+            SortColumn::Staged(SortOrder::Ascending) => {
+                self.plugins.sort_by(|a, b| b.staged.cmp(&a.staged));
+            }
+            SortColumn::Staged(SortOrder::Descending) => {
+                self.plugins.sort_by(|a, b| a.staged.cmp(&b.staged));
+            }
+        }
     }
     fn toggle_states(&mut self) {
         let staged_plugins: Vec<&mut Plugin> = self
@@ -199,6 +219,7 @@ impl Default for PluginList {
     fn default() -> Self {
         Self {
             plugins: Vec::new(),
+            sort: SortColumn::Name(SortOrder::Ascending),
             enabled: 0,
             staged_disabled: 0,
             disabled: 0,
@@ -216,7 +237,7 @@ impl Default for Plugin {
             state: PluginState::Enabled,
             vendor: None,
             version: None,
-            categroies: None,
+            categories: None,
             staged: false,
         }
     }
@@ -226,7 +247,6 @@ impl AppState {
     fn new(plugin_list: PluginList) -> Self {
         Self {
             plugin_list,
-            sort: SortColumn::Name(SortOrder::Ascending),
             error: None,
         }
     }
@@ -236,6 +256,7 @@ impl eframe::App for AppState {
     // The `update` function is called repeatedly, once per frame.
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let mut update_counts = false;
+        let mut update_sorts = false;
         egui::TopBottomPanel::bottom("footer")
             .resizable(false)
             .show(ctx, |ui| {
@@ -267,65 +288,48 @@ impl eframe::App for AppState {
             table
                 .header(20.0, |mut header| {
                     header.col(|ui| {
-                        let selected = match self.sort {
+                        let selected = match self.plugin_list.sort {
                             SortColumn::Name(_) => true,
                             _ => false,
                         };
                         if ui.selectable_label(selected, "Name").clicked() {
-                            match self.sort {
+                            self.plugin_list.sort = match self.plugin_list.sort {
                                 SortColumn::Name(SortOrder::Ascending) => {
-                                    self.sort = SortColumn::Name(SortOrder::Descending);
-                                    self.plugin_list.plugins.sort_by(|a, b| b.name.cmp(&a.name));
+                                    SortColumn::Name(SortOrder::Descending)
                                 }
-                                _ => {
-                                    self.sort = SortColumn::Name(SortOrder::Ascending);
-                                    self.plugin_list.plugins.sort_by(|a, b| a.name.cmp(&b.name));
-                                }
-                            }
+                                _ => SortColumn::Name(SortOrder::Ascending),
+                            };
+                            self.plugin_list.sort();
                         }
                     });
                     header.col(|ui| {
-                        let selected = match self.sort {
+                        let selected = match self.plugin_list.sort {
                             SortColumn::Status(_) => true,
                             _ => false,
                         };
                         if ui.selectable_label(selected, "Status").clicked() {
-                            match self.sort {
+                            self.plugin_list.sort = match self.plugin_list.sort {
                                 SortColumn::Status(SortOrder::Ascending) => {
-                                    self.sort = SortColumn::Status(SortOrder::Descending);
-                                    self.plugin_list
-                                        .plugins
-                                        .sort_by(|a, b| b.state.cmp(&a.state));
+                                    SortColumn::Status(SortOrder::Descending)
                                 }
-                                _ => {
-                                    self.sort = SortColumn::Status(SortOrder::Ascending);
-                                    self.plugin_list
-                                        .plugins
-                                        .sort_by(|a, b| a.state.cmp(&b.state));
-                                }
-                            }
+                                _ => SortColumn::Status(SortOrder::Ascending),
+                            };
+                            self.plugin_list.sort();
                         }
                     });
                     header.col(|ui| {
-                        let selected = match self.sort {
+                        let selected = match self.plugin_list.sort {
                             SortColumn::Staged(_) => true,
                             _ => false,
                         };
                         if ui.selectable_label(selected, "Enable/Disable").clicked() {
-                            match self.sort {
+                            self.plugin_list.sort = match self.plugin_list.sort {
                                 SortColumn::Staged(SortOrder::Ascending) => {
-                                    self.sort = SortColumn::Staged(SortOrder::Descending);
-                                    self.plugin_list
-                                        .plugins
-                                        .sort_by(|a, b| a.staged.cmp(&b.staged));
+                                    SortColumn::Staged(SortOrder::Descending)
                                 }
-                                _ => {
-                                    self.sort = SortColumn::Staged(SortOrder::Ascending);
-                                    self.plugin_list
-                                        .plugins
-                                        .sort_by(|a, b| b.staged.cmp(&a.staged));
-                                }
-                            }
+                                _ => SortColumn::Staged(SortOrder::Ascending),
+                            };
+                            self.plugin_list.sort();
                         }
                     });
                 })
@@ -347,12 +351,18 @@ impl eframe::App for AppState {
                         row.col(|ui| {
                             if ui.checkbox(&mut plugin.staged, "").changed() {
                                 update_counts = true;
+                                if let SortColumn::Staged(_) = self.plugin_list.sort {
+                                    update_sorts = true;
+                                }
                             }
                         });
                     });
                 });
             if update_counts {
                 self.plugin_list.update_counts();
+            }
+            if update_sorts {
+                self.plugin_list.sort();
             }
         });
     }
@@ -363,17 +373,13 @@ fn main() -> Result<(), eframe::Error> {
     let disabled_path = PathBuf::from(VST3_DISABLED_PATH);
 
     let mut plugin_list = PluginList::default();
-    plugin_list.add(scan_plugins(
-        &path,
-        &PluginState::Enabled,
-        &PluginFormat::VST3,
-    ));
-    plugin_list.add(scan_plugins(
-        &disabled_path,
-        &PluginState::Disabled,
-        &PluginFormat::VST3,
-    ));
-    plugin_list.sort();
+    plugin_list.add(scan_plugins(&path, &PluginFormat::VST3));
+    // plugin_list.add(scan_plugins(
+    //     &disabled_path,
+    //     &PluginState::Disabled,
+    //     &PluginFormat::VST3,
+    // ));
+    // plugin_list.sort(&SortColumn::Name(SortOrder::Ascending));
 
     let ui_options = eframe::NativeOptions::default();
 
@@ -384,76 +390,70 @@ fn main() -> Result<(), eframe::Error> {
     )
 }
 
-fn scan_plugins(
-    path: &PathBuf,
-    plugin_state: &PluginState,
-    plugin_format: &PluginFormat,
-) -> Vec<Plugin> {
-    let mut plugins: Vec<Plugin> = Vec::new();
-    let extension = match plugin_format {
-        PluginFormat::VST3 => ".vst3",
-        _ => "",
-    };
-    // if let Ok(entries) = fs::read_dir(path) {
-    //     for entry in entries.flatten() {
-    //         // .flatten() ignores errors in the iterator.
-    //         let plugin_path = entry.path();
-    //         if plugin_path.extension().and_then(|s| s.to_str()) == Some(extension) {
-    //             plugins.push(Plugin::new(
-    //                 plugin_path
-    //                     .file_stem()
-    //                     .unwrap()
-    //                     .to_string_lossy()
-    //                     .into_owned(),
-    //                 plugin_format.clone(),
-    //                 plugin_path,
-    //                 plugin_state.clone(),
-    //                 None,
-    //                 None,
-    //                 None,
-    //             ))
-    //         } else if plugin_path.is_dir() {
-    //             // Scan sub-directories for plugins.
-    //             scan_plugins(&plugin_path, &plugin_state, &plugin_format);
-    //         }
-    //     }
-    // }
-    // IMPLEMENT IN WALKDIR - Switch to .filter_entry()
-    let mut directory_iterator = WalkDir::new(path).into_iter();
-
-    loop {
-        let entry = match directory_iterator.next() {
-            None => break,
-            Some(Ok(e)) => e,
-            Some(Err(_)) => continue,
+fn scan_plugins(path: &PathBuf, plugin_format: &PluginFormat) -> Vec<Plugin> {
+    if !path.exists() {
+        return todo!();
+    }
+    fn scan_dir(
+        path: &PathBuf,
+        plugin_state: &PluginState,
+        plugin_format: &PluginFormat,
+    ) -> Vec<Plugin> {
+        let mut plugins: Vec<Plugin> = Vec::new();
+        let extension = match plugin_format {
+            PluginFormat::VST3 => ".vst3",
+            _ => "",
         };
-        let plugin_path = entry.path();
-        // FUNCTION TO CHECK EXTENSION
-        if entry
-            .file_name()
-            .to_str()
-            .unwrap_or("")
-            .ends_with(extension)
-        {
-            // println!("Plugin Found: {}", entry.path().display());
-            plugins.push(Plugin::new(
-                plugin_path
-                    .file_stem()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned(),
-                plugin_format.clone(),
-                plugin_path.to_path_buf(),
-                plugin_state.clone(),
-                None,
-                None,
-                None,
-                false,
+        // IMPLEMENT IN WALKDIR - Switch to .filter_entry()
+        let mut directory_iterator = WalkDir::new(path).into_iter();
+
+        loop {
+            let entry = match directory_iterator.next() {
+                None => break,
+                Some(Ok(e)) => e,
+                Some(Err(_)) => continue,
+            };
+            let plugin_path = entry.path();
+            // FUNCTION TO CHECK EXTENSION
+            if entry
+                .file_name()
+                .to_str()
+                .unwrap_or("")
+                .ends_with(extension)
+            {
+                // println!("Plugin Found: {}", entry.path().display());
+                plugins.push(Plugin::new(
+                    plugin_path
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    *plugin_format,
+                    plugin_path.to_path_buf(),
+                    *plugin_state,
+                    None,
+                    None,
+                    None,
+                    false,
+                ));
+                if entry.file_type().is_dir() {
+                    directory_iterator.skip_current_dir();
+                } // This is the magic "stop scanning deeper" button
+            }
+        }
+        plugins
+    }
+    let mut plugin_list: Vec<Plugin> = scan_dir(path, &PluginState::Enabled, plugin_format);
+    if let Some(folder_name) = path.file_name() {
+        let mut new_name = folder_name.to_string_lossy().into_owned();
+        new_name.push_str("_DISABLED");
+        if path.with_file_name(&new_name).exists() {
+            plugin_list.extend(scan_dir(
+                &path.with_file_name(new_name),
+                &PluginState::Disabled,
+                plugin_format,
             ));
-            if entry.file_type().is_dir() {
-                directory_iterator.skip_current_dir();
-            } // This is the magic "stop scanning deeper" button
         }
     }
-    plugins
+    plugin_list
 }
