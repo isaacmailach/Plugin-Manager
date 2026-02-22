@@ -10,6 +10,7 @@ eframe = "0.33.3"
 egui_extras = "0.33.3"
 walkdir = "2.5.0"
 thiserror = "2.0.18"
+rayon = "1.11.0"
 
 [build-dependencies]
 # embed-resource = "3.0.6"
