@@ -32,9 +32,10 @@ impl eframe::App for AppState {
         let mut update_counts = false;
         let mut update_sorts = false;
         egui::TopBottomPanel::top("header")
+            .min_height(32.0)
             .resizable(false)
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.label("Search:");
                     // This directly modifies our search_query string
                     ui.text_edit_singleline(&mut self.query);
@@ -45,10 +46,11 @@ impl eframe::App for AppState {
                 });
             });
         egui::TopBottomPanel::bottom("footer")
+            .min_height(32.0)
             .resizable(false)
             .show(ctx, |ui| {
                 // ui.add_space(4.0); // Visual padding
-                ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if ui.button("Rescan Plugins").clicked() {
                         self.plugin_list.clear();
                         self.plugin_list.scan();
@@ -76,97 +78,133 @@ impl eframe::App for AppState {
                 .column(Column::auto().at_least(200.0))
                 .column(Column::auto().at_least(100.0))
                 .column(Column::auto().at_least(100.0))
+                .column(Column::auto().at_least(100.0))
                 .column(Column::remainder());
             table
-                .header(20.0, |mut header| {
+                .header(24.0, |mut header| {
                     header.col(|ui| {
-                        let selected = match self.plugin_list.sort {
-                            SortColumn::Name(_) => true,
-                            _ => false,
-                        };
-                        if ui.selectable_label(selected, "Name").clicked() {
-                            self.plugin_list.sort = match self.plugin_list.sort {
-                                SortColumn::Name(SortOrder::Ascending) => {
-                                    SortColumn::Name(SortOrder::Descending)
-                                }
-                                _ => SortColumn::Name(SortOrder::Ascending),
+                        ui.centered_and_justified(|ui| {
+                            let selected = match self.plugin_list.sort {
+                                SortColumn::Name(_) => true,
+                                _ => false,
                             };
-                            update_sorts = true;
-                        }
+                            if ui.selectable_label(selected, "Name").clicked() {
+                                self.plugin_list.sort = match self.plugin_list.sort {
+                                    SortColumn::Name(SortOrder::Ascending) => {
+                                        SortColumn::Name(SortOrder::Descending)
+                                    }
+                                    _ => SortColumn::Name(SortOrder::Ascending),
+                                };
+                                update_sorts = true;
+                            }
+                        });
                     });
                     header.col(|ui| {
-                        let selected = match self.plugin_list.sort {
-                            SortColumn::Format(_) => true,
-                            _ => false,
-                        };
-                        if ui.selectable_label(selected, "Format").clicked() {
-                            self.plugin_list.sort = match self.plugin_list.sort {
-                                SortColumn::Format(SortOrder::Ascending) => {
-                                    SortColumn::Format(SortOrder::Descending)
-                                }
-                                _ => SortColumn::Format(SortOrder::Ascending),
+                        ui.centered_and_justified(|ui| {
+                            let selected = match self.plugin_list.sort {
+                                SortColumn::Format(_) => true,
+                                _ => false,
                             };
-                            update_sorts = true;
-                        }
+                            if ui.selectable_label(selected, "Format").clicked() {
+                                self.plugin_list.sort = match self.plugin_list.sort {
+                                    SortColumn::Format(SortOrder::Ascending) => {
+                                        SortColumn::Format(SortOrder::Descending)
+                                    }
+                                    _ => SortColumn::Format(SortOrder::Ascending),
+                                };
+                                update_sorts = true;
+                            }
+                        });
                     });
                     header.col(|ui| {
-                        let selected = match self.plugin_list.sort {
-                            SortColumn::Status(_) => true,
-                            _ => false,
-                        };
-                        if ui.selectable_label(selected, "Status").clicked() {
-                            self.plugin_list.sort = match self.plugin_list.sort {
-                                SortColumn::Status(SortOrder::Ascending) => {
-                                    SortColumn::Status(SortOrder::Descending)
-                                }
-                                _ => SortColumn::Status(SortOrder::Ascending),
+                        ui.centered_and_justified(|ui| {
+                            let selected = match self.plugin_list.sort {
+                                SortColumn::Status(_) => true,
+                                _ => false,
                             };
-                            update_sorts = true;
-                        }
+                            if ui.selectable_label(selected, "Status").clicked() {
+                                self.plugin_list.sort = match self.plugin_list.sort {
+                                    SortColumn::Status(SortOrder::Ascending) => {
+                                        SortColumn::Status(SortOrder::Descending)
+                                    }
+                                    _ => SortColumn::Status(SortOrder::Ascending),
+                                };
+                                update_sorts = true;
+                            }
+                        });
                     });
                     header.col(|ui| {
-                        let selected = match self.plugin_list.sort {
-                            SortColumn::Staged(_) => true,
-                            _ => false,
-                        };
-                        if ui.selectable_label(selected, "Enable/Disable").clicked() {
-                            self.plugin_list.sort = match self.plugin_list.sort {
-                                SortColumn::Staged(SortOrder::Ascending) => {
-                                    SortColumn::Staged(SortOrder::Descending)
-                                }
-                                _ => SortColumn::Staged(SortOrder::Ascending),
+                        ui.centered_and_justified(|ui| {
+                            let selected = match self.plugin_list.sort {
+                                SortColumn::Staged(_) => true,
+                                _ => false,
                             };
-                            update_sorts = true;
-                        }
+                            if ui.selectable_label(selected, "Enable/Disable").clicked() {
+                                self.plugin_list.sort = match self.plugin_list.sort {
+                                    SortColumn::Staged(SortOrder::Ascending) => {
+                                        SortColumn::Staged(SortOrder::Descending)
+                                    }
+                                    _ => SortColumn::Staged(SortOrder::Ascending),
+                                };
+                                update_sorts = true;
+                            }
+                        });
+                    });
+                    header.col(|ui| {
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.label("Path");
+                        });
                     });
                 })
                 .body(|mut body| {
                     let mut list = self.plugin_list.list(self.query.as_str());
-                    body.rows(18.0, list.len(), |mut row| {
+                    body.rows(24.0, list.len(), |mut row| {
                         let plugin = &mut list[row.index()];
                         row.set_selected(plugin.staged);
                         row.col(|ui| {
-                            ui.label(&plugin.name);
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.label(&plugin.name);
+                                },
+                            );
                         });
                         row.col(|ui| {
-                            ui.label(match &plugin.plugin_format {
-                                PluginFormat::VST3 => "VST3",
-                                _ => "",
+                            ui.centered_and_justified(|ui| {
+                                ui.label(match &plugin.plugin_format {
+                                    PluginFormat::VST3 => "VST3",
+                                    _ => "",
+                                });
                             });
                         });
-                        row.col(|ui| match &plugin.state {
-                            PluginState::Enabled => {
-                                ui.colored_label(egui::Color32::GREEN, "Enabled");
-                            }
-                            PluginState::Disabled => {
-                                ui.colored_label(egui::Color32::RED, "Disabled");
-                            }
+                        row.col(|ui| {
+                            ui.centered_and_justified(|ui| match &plugin.state {
+                                PluginState::Enabled => {
+                                    ui.colored_label(egui::Color32::GREEN, "Enabled");
+                                }
+                                PluginState::Disabled => {
+                                    ui.colored_label(egui::Color32::RED, "Disabled");
+                                }
+                            });
                         });
                         row.col(|ui| {
-                            if ui.checkbox(&mut plugin.staged, "").changed() {
-                                update_counts = true;
-                                update_sorts = true;
-                            }
+                            ui.centered_and_justified(|ui| {
+                                if ui.checkbox(&mut plugin.staged, "").changed() {
+                                    update_counts = true;
+                                    update_sorts = true;
+                                }
+                            });
+                        });
+                        row.col(|ui| {
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(plugin.path.to_string_lossy())
+                                            .wrap_mode(egui::TextWrapMode::Truncate),
+                                    );
+                                },
+                            );
                         });
                     });
                 });

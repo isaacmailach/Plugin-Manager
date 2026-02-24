@@ -20,7 +20,7 @@ pub struct PluginList {
 pub struct Plugin {
     pub name: String,
     pub plugin_format: PluginFormat,
-    path: PathBuf,
+    pub path: PathBuf,
     pub state: PluginState,
     vendor: Option<String>,
     version: Option<String>,
@@ -265,7 +265,7 @@ impl PluginList {
         self.plugins.clear();
     }
     pub fn scan(&mut self) {
-        fn scan_dir(path: &Path, plugin_state: PluginState, scan: Arc<PluginScan>) -> Vec<Plugin> {
+        fn scan_dir(path: &Path, plugin_state: PluginState, scan: &Arc<PluginScan>) -> Vec<Plugin> {
             if !path.exists() {
                 return todo!();
             }
@@ -305,7 +305,7 @@ impl PluginList {
                         None,
                         None,
                         false,
-                        scan.clone(),
+                        Arc::clone(scan),
                     ));
                     if entry.file_type().is_dir() {
                         directory_iterator.skip_current_dir();
@@ -331,12 +331,11 @@ impl PluginList {
         // }
         let scan_tasks: Vec<(PathBuf, PluginState, Arc<PluginScan>)> = self
             .plugin_scan
-            .clone()
             .iter()
             .flat_map(|scan| {
                 let path = &scan.path;
                 let mut scan_task: Vec<(PathBuf, PluginState, Arc<PluginScan>)> = Vec::new();
-                scan_task.push((path.clone(), PluginState::Enabled, scan.clone()));
+                scan_task.push((path.clone(), PluginState::Enabled, Arc::clone(scan)));
                 if let Some(folder_name) = path.file_name() {
                     let mut new_name = folder_name.to_string_lossy().into_owned();
                     new_name.push_str("_DISABLED");
@@ -344,7 +343,7 @@ impl PluginList {
                         scan_task.push((
                             path.with_file_name(new_name),
                             PluginState::Disabled,
-                            scan.clone(),
+                            Arc::clone(scan),
                         ));
                     }
                 }
@@ -352,8 +351,8 @@ impl PluginList {
             })
             .collect();
         let scanned_plugins: Vec<Plugin> = scan_tasks
-            .par_iter()
-            .flat_map(|(path, plugin_state, scan)| scan_dir(path, *plugin_state, scan.clone()))
+            .into_par_iter()
+            .flat_map(|(path, plugin_state, scan)| scan_dir(&path, plugin_state, &scan))
             .collect();
         self.add(scanned_plugins);
     }
