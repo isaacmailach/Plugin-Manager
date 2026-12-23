@@ -1,0 +1,15 @@
+//! Everything the plugin manager does, without any user interface.
+//!
+//! Rule that must never be broken: this crate only *reads* plugin files. It never
+//! loads or runs them, which is what keeps licence pop-ups (iLok and others) away.
+
+pub mod elevate;
+pub mod folders;
+pub mod metadata;
+pub mod model;
+pub mod ops;
+pub mod perms;
+pub mod scan;
+pub mod store;
+
+pub use model::*;
