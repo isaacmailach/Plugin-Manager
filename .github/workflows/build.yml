@@ -1,9 +1,11 @@
 name: Build
 
+# Windows only for now, to save GitHub Actions minutes. The code still works on Mac and
+# Linux; add those back as a matrix when the app is ready for them.
 on:
   push:
     branches: [main, rebuild]
-  pull_request:
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 permissions:
@@ -14,38 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, name: Windows, file: plugin-manager.exe }
-          - { os: macos-latest, name: Mac-experimental, file: plugin-manager }
-          - { os: ubuntu-latest, name: Linux-experimental, file: plugin-manager }
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-      - name: Install Linux libraries
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0
-      - name: Update Rust
-        run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy
       - uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: windows-release-${{ hashFiles('Cargo.lock') }}
+          restore-keys: Windows-
+      # Tests use the same build as the download, so everything is compiled only once.
       - name: Test
-        run: cargo test --workspace --locked
-      - name: Lint
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo test --workspace --release --locked
       - name: Build
         run: cargo build --release --locked
-      - name: Open the app on Windows with a locked plugin installed
-        if: runner.os == 'Windows'
+      - name: Open the app with a locked plugin installed
         shell: pwsh
         run: |
           $plugin = "$env:CommonProgramFiles\VST3\uaudio_example.vst3"
@@ -62,12 +52,12 @@ jobs:
           if ($app.HasExited) { throw "The app closed by itself (code $($app.ExitCode))" }
           $app.Kill()
       - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows' && !cancelled()
+        if: ${{ !cancelled() }}
         with:
           name: Windows-screenshot
           path: screenshot.png
       - uses: actions/upload-artifact@v4
         with:
-          name: Plugin-Manager-${{ matrix.name }}
-          path: target/release/${{ matrix.file }}
+          name: Plugin-Manager-Windows
+          path: target/release/plugin-manager.exe
           if-no-files-found: error

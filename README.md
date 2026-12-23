@@ -1,7 +1,7 @@
 # Plugin Manager
 
 See, search, enable, disable and repair your VST3 plugins. Windows is the main target.
-Mac and Linux versions are built and tested automatically but haven't been tried with real plugins.
+The code is written to work on Mac and Linux too, but those builds are on hold until the app is more polished.
 
 ## What it does
 
