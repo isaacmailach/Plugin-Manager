@@ -70,16 +70,12 @@ pub fn read(plugin: &Path) -> Metadata {
         let extra = manifest::read(plugin, &stem);
         let search = (meta.name.is_none() && names::is_technical(&stem))
             .then(|| NameSearch::new(&stem, extra.names));
-        let technical = search.is_some();
         read_binary(&binary, &mut meta, search);
         let fill = |field: &mut Option<Field>, text: Option<String>| {
             if field.is_none() {
                 *field = Field::new(text.unwrap_or_default(), Source::Manifest);
             }
         };
-        if technical {
-            fill(&mut meta.name, extra.plain_name);
-        }
         fill(&mut meta.vendor, extra.vendor);
         fill(&mut meta.version, extra.version);
     }
@@ -381,16 +377,16 @@ mod tests {
         fs::write(res.join("info.json"), json).unwrap();
         let binary = code.join("maker_opto.vst3");
 
-        // The name the plugin's own code uses wins.
+        // Of several names, the one the plugin's own code uses wins.
         fs::write(&binary, b"\0Maker Opto Plus\0Fx|Dynamics\0").unwrap();
         let m = read(&plugin);
         assert_eq!(m.name.unwrap().value, "Maker Opto Plus");
         assert_eq!(m.vendor, Field::new("Maker Audio", Source::Manifest));
         assert_eq!(m.category.unwrap().value, "Fx|Dynamics");
 
-        // Otherwise, the one simply called "name".
+        // If it uses none of them, the app shows the file name.
         fs::write(&binary, b"nothing useful").unwrap();
-        assert_eq!(read(&plugin).name, Field::new("Opto Plus", Source::Manifest));
+        assert_eq!(read(&plugin).name, None);
     }
 
     #[test]

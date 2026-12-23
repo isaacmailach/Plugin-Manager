@@ -16,8 +16,6 @@ const VERSION_KEYS: [&str; 3] = ["version", "plugin_version", "product_version"]
 pub struct Manifest {
     /// Every name given to the plugin. There may be several, such as a short one for menus.
     pub names: Vec<String>,
-    /// The one simply called "name", if any.
-    pub plain_name: Option<String>,
     pub vendor: Option<String>,
     pub version: Option<String>,
 }
@@ -74,11 +72,10 @@ fn take(map: &Map<String, Value>, stem: &str, found: &mut Manifest) {
             .map(|(_, v)| v.to_string())
     };
     for (key, text) in &texts {
-        if (key == "name" || key.ends_with("name")) && !found.names.iter().any(|n| n == text) {
+        if key.ends_with("name") && !found.names.iter().any(|n| n == text) {
             found.names.push(text.to_string());
         }
     }
-    found.plain_name = found.plain_name.take().or_else(|| first(&["name"]));
     found.vendor = found.vendor.take().or_else(|| first(&VENDOR_KEYS));
     found.version = found
         .version
@@ -112,7 +109,6 @@ mod tests {
         visit(&serde_json::from_str(SAMPLE).unwrap(), "maker_opto_x2_silver", false, &mut m);
         assert_eq!(m.vendor.as_deref(), Some("Maker Audio"));
         assert_eq!(m.version.as_deref(), Some("1.4.2"));
-        assert_eq!(m.plain_name.as_deref(), Some("Opto X-2 Silver"));
         assert_eq!(m.names.len(), 4, "{:?}", m.names);
 
         let mut other = Manifest::default();
