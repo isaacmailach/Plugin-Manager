@@ -21,6 +21,7 @@ const CACHE_FILE: &str = "metadata-cache-3.json";
 #[serde(default)]
 pub struct Settings {
     pub extra_folders: Vec<PathBuf>,
+    pub include_32bit: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,7 +151,7 @@ mod tests {
         std::fs::write(dir.path().join("settings.json"), "{oops").unwrap();
         assert!(store.settings().extra_folders.is_empty());
         assert!(dir.path().join("settings.damaged.json").exists());
-        let s = Settings { extra_folders: vec!["/x".into()] };
+        let s = Settings { extra_folders: vec!["/x".into()], ..Default::default() };
         store.save_settings(&s).unwrap();
         assert_eq!(store.settings().extra_folders, s.extra_folders);
     }

@@ -9,6 +9,7 @@ export struct PluginRow {
     enabled: bool,      // what it will be once changes are applied
     changed: bool,      // waiting to be applied
     locked: bool,
+    bits32: bool,
 }
 
 export struct InfoLine {
@@ -77,7 +78,8 @@ export global Api {
     in property <bool> has-details;
     in property <Details> details;
 
-    in property <bool> permissions-supported;
+    in property <bool> permissions-supported; // true on Windows
+    in property <bool> include-32bit;
     in property <int> attention;
     in property <[IssueRow]> issues;
     in property <[RepairRow]> locked-plugins;
@@ -107,6 +109,7 @@ export global Api {
     callback repair-all(bool); // true for locked plugins, false for ones with their own permissions
     callback fix-folder(string);
     callback undo(int);
+    callback set-include-32bit(bool);
     callback add-folder();
     callback remove-folder(string);
     callback answer(bool);

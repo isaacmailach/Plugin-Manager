@@ -5,7 +5,14 @@ use std::path::{Path, PathBuf};
 
 const DISABLED_SUFFIX: &str = "_DISABLED";
 
-pub fn default_folders() -> Vec<PluginFolder> {
+/// Where Windows keeps 32-bit plugins. Most current DAWs can't use them, and many
+/// installers add both kinds, so this folder is only scanned if the user asks.
+pub fn folder_32bit() -> Option<PathBuf> {
+    let common = std::env::var_os("CommonProgramFiles(x86)").filter(|_| cfg!(windows))?;
+    Some(PathBuf::from(common).join("VST3"))
+}
+
+pub fn default_folders(include_32bit: bool) -> Vec<PluginFolder> {
     let mut out: Vec<PluginFolder> = Vec::new();
     let mut add = |path: PathBuf, kind| {
         if !out.iter().any(|f: &PluginFolder| f.path == path) {
@@ -20,8 +27,8 @@ pub fn default_folders() -> Vec<PluginFolder> {
             .or_else(|| var("CommonProgramFiles"))
             .unwrap_or_else(|| PathBuf::from(r"C:\Program Files\Common Files"));
         add(common.join("VST3"), FolderKind::Shared);
-        if let Some(x86) = var("CommonProgramFiles(x86)") {
-            add(x86.join("VST3"), FolderKind::Shared);
+        if let Some(x86) = folder_32bit().filter(|_| include_32bit) {
+            add(x86, FolderKind::Shared);
         }
         if let Some(local) = var("LOCALAPPDATA") {
             add(local.join(r"Programs\Common\VST3"), FolderKind::PerUser);
@@ -29,6 +36,7 @@ pub fn default_folders() -> Vec<PluginFolder> {
     }
     #[cfg(not(windows))]
     {
+        let _ = include_32bit;
         let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
         #[cfg(target_os = "macos")]
         {
@@ -68,7 +76,7 @@ pub fn check_custom_folder(path: &Path, existing: &[PluginFolder]) -> Result<(),
     }
     for f in existing {
         if path.starts_with(&f.path) || f.path.starts_with(path) {
-            return Err(format!("That overlaps with {}, which is already scanned.", f.path.display()));
+            return Err(format!("That overlaps with {}, which the app already covers.", f.path.display()));
         }
     }
     Ok(())
@@ -81,6 +89,16 @@ mod tests {
     #[test]
     fn disabled_folder_sits_beside_the_real_one() {
         assert_eq!(disabled_root(Path::new("/a/VST3")), Path::new("/a/VST3_DISABLED"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_32bit_folder_is_optional() {
+        let x86 = folder_32bit().unwrap();
+        assert!(x86.to_string_lossy().contains("(x86)"));
+        assert!(!default_folders(false).iter().any(|f| f.path == x86));
+        assert!(default_folders(true).iter().any(|f| f.path == x86));
+        assert!(!default_folders(false).is_empty());
     }
 
     #[test]

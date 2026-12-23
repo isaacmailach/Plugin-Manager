@@ -3,6 +3,7 @@
 use crate::app::{State, update_model};
 use crate::{Api, Details, FolderRow, HistoryRow, InfoLine, IssueRow, PluginRow, RepairRow};
 use chrono::{Local, TimeZone};
+use pm_core::folders::folder_32bit;
 use pm_core::ops::Op;
 use pm_core::{Field, FolderKind, PermStatus, Plugin, Source, pretty_category};
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -95,6 +96,7 @@ pub fn refresh_vendors(api: &Api, s: &State) -> bool {
 }
 
 pub fn refresh(api: &Api, s: &State) {
+    let x86 = folder_32bit();
     let rows = s
         .visible()
         .into_iter()
@@ -111,6 +113,7 @@ pub fn refresh(api: &Api, s: &State) {
                 enabled: p.enabled != changed,
                 changed,
                 locked: p.perm.needs_repair(),
+                bits32: x86.as_ref() == Some(&p.root),
             }
         })
         .collect::<Vec<_>>();
@@ -162,6 +165,7 @@ pub fn refresh(api: &Api, s: &State) {
         }
     }
     api.set_permissions_supported(s.permissions_supported);
+    api.set_include_32bit(s.settings.include_32bit);
     api.set_attention((locked.len() + s.issues.len()) as i32);
     api.set_locked_plugins(model(locked));
     api.set_custom_plugins(model(custom));

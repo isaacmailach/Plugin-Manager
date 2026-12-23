@@ -1,5 +1,5 @@
 import { ScrollView, AboutSlint } from "std-widgets.slint";
-import { Theme, Label, Paragraph, Title, Icon, Btn, Chip, Card } from "theme.slint";
+import { Theme, Label, Paragraph, Title, Icon, Btn, Chip, Card, Toggle } from "theme.slint";
 import { Api, RepairRow } from "types.slint";
 
 component Page inherits ScrollView {
@@ -210,6 +210,23 @@ export component SettingsPage inherits Page {
                         }
                     }
                 }
+            }
+        }
+    }
+    if Api.permissions-supported: HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Section { text: "Include 32-bit plugins"; }
+            Paragraph { text: "Also scans the 32-bit VST3 folder. Most current DAWs, including Cubase, can't use these plugins."; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                on: Api.include-32bit;
+                label: "Include 32-bit plugins";
+                toggled => { Api.set-include-32bit(!self.on); }
             }
         }
     }

@@ -59,7 +59,11 @@ impl State {
     }
 
     pub fn folders(&self) -> Vec<PluginFolder> {
-        let mut all = default_folders();
+        self.folders_with(self.settings.include_32bit)
+    }
+
+    fn folders_with(&self, include_32bit: bool) -> Vec<PluginFolder> {
+        let mut all = default_folders(include_32bit);
         for path in &self.settings.extra_folders {
             all.push(PluginFolder { path: path.clone(), kind: FolderKind::Custom });
         }
@@ -406,7 +410,8 @@ impl Ctx {
         let picked = rfd::AsyncFileDialog::new().set_title("Choose a VST3 folder").pick_folder().await;
         let Some(folder) = picked else { return };
         let path = folder.path().to_path_buf();
-        let current = self.state.borrow().folders();
+        // Counts the 32-bit folder even when it's off, so it can't end up listed twice.
+        let current = self.state.borrow().folders_with(true);
         if let Err(why) = folders::check_custom_folder(&path, &current) {
             return self.say(why, true);
         }
@@ -572,6 +577,19 @@ pub fn run() -> Result<(), slint::PlatformError> {
         if show_in_folder(Path::new(path.as_str())).is_err() {
             c.say("Couldn't open that folder.", true);
         }
+    });
+
+    let c = ctx.clone();
+    api.on_set_include_32bit(move |on| {
+        let saved = {
+            let mut s = c.state.borrow_mut();
+            s.settings.include_32bit = on;
+            s.store.save_settings(&s.settings)
+        };
+        c.spawn(|c| async move {
+            c.rescan().await;
+            c.check(saved);
+        });
     });
 
     let c = ctx.clone();

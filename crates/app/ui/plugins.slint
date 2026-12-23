@@ -63,6 +63,10 @@ component Row inherits Rectangle {
                 color: Theme.muted;
             }
         }
+        if root.item.bits32: VerticalLayout {
+            alignment: center;
+            Chip { text: "32-bit"; tint: Theme.muted; back: Theme.hover; }
+        }
         if root.item.locked: VerticalLayout {
             alignment: center;
             Chip { text: "Locked"; }
@@ -110,7 +114,7 @@ component DetailsPanel inherits Rectangle {
                     font-size: 17px;
                     font-weight: 600;
                     color: Theme.text;
-                    wrap: char-wrap;
+                    wrap: word-wrap;
                 }
                 Label { text: Api.details.subtitle; color: Theme.muted; font-size: 12px; }
             }
@@ -140,7 +144,8 @@ component DetailsPanel inherits Rectangle {
                             text: line.value != "" ? line.value : "Not given by the plugin";
                             color: line.value != "" ? Theme.text : Theme.muted;
                             font-size: 13px;
-                            wrap: char-wrap;
+                            // Paths have few spaces to break at.
+                            wrap: line.label == "File" ? TextWrap.char-wrap : TextWrap.word-wrap;
                         }
                         if line.source != "": Label { text: line.source; font-size: 11px; color: Theme.muted; }
                     }
