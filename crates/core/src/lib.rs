@@ -12,6 +12,7 @@ pub mod names;
 pub mod ops;
 pub mod perms;
 pub mod scan;
+pub mod signature;
 pub mod store;
 
 pub use model::*;

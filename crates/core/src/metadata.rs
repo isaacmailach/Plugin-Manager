@@ -1,12 +1,13 @@
 //! Reads plugin details from files, without ever loading a plugin.
 //!
 //! Order of trust: `moduleinfo.json`, then file details, then other information files that
-//! came with the plugin, then text in the plugin file.
+//! came with the plugin, then the digital signature, then text in the plugin file.
 //! Anything ambiguous is left blank; a blank is better than a wrong answer.
 
 use crate::manifest;
 use crate::model::{Field, Metadata, Source};
 use crate::names::{self, NameSearch};
+use crate::signature;
 use crate::store::MetaCache;
 use memchr::memmem;
 use object::{Object, ObjectSection, SectionKind};
@@ -78,6 +79,9 @@ pub fn read(plugin: &Path) -> Metadata {
         };
         fill(&mut meta.vendor, extra.vendor);
         fill(&mut meta.version, extra.version);
+        if meta.vendor.is_none() {
+            meta.vendor = read_signer(&binary);
+        }
     }
     meta
 }
@@ -204,36 +208,45 @@ fn read_binary(path: &Path, meta: &mut Metadata, mut name: Option<NameSearch>) {
 }
 
 fn read_windows_details(bytes: &[u8], meta: &mut Metadata, name: &mut Option<NameSearch>) {
-    let Ok(info) = pelite::PeFile::from_bytes(bytes)
-        .map_err(|_| ())
-        .and_then(|pe| pe.resources().map_err(|_| ()))
-        .and_then(|res| res.version_info().map_err(|_| ()))
+    let Some(info) = pelite::PeFile::from_bytes(bytes)
+        .ok()
+        .and_then(|pe| pe.resources().ok())
+        .and_then(|res| res.version_info().ok())
     else {
         return;
     };
+    let clean = |s: String| s.trim_matches(|c: char| c == '\0' || c == '"' || c.is_whitespace()).to_string();
+    let all = info.file_info().strings;
     let get = |key: &str| {
-        info.translation()
-            .iter()
-            .find_map(|lang| info.value(*lang, key))
-            .and_then(|v| Field::new(v.trim_matches('\0'), Source::FileDetails))
+        let listed = info.translation().iter().filter_map(|lang| info.value(*lang, key));
+        // Some plugins list one language but store their details under another.
+        let mut others: Vec<String> = all.values().filter_map(|t| t.get(key).cloned()).collect();
+        others.sort();
+        listed.chain(others).map(clean).find(|v| !v.is_empty())
     };
     if let Some(name) = name {
         for key in ["ProductName", "FileDescription", "InternalName"] {
-            if let Some(f) = get(key) {
-                name.offer(&f.value);
+            if let Some(text) = get(key) {
+                name.offer(&text);
             }
         }
     }
     if meta.vendor.is_none() {
-        meta.vendor = get("CompanyName");
+        meta.vendor = get("CompanyName").and_then(|v| Field::new(v, Source::FileDetails));
     }
     if meta.version.is_none() {
-        meta.version = get("ProductVersion").or_else(|| get("FileVersion")).map(|f| Field {
+        meta.version = get("ProductVersion")
+            .or_else(|| get("FileVersion"))
             // Some compilers write "1, 2, 0, 3".
-            value: f.value.replace(", ", "."),
-            ..f
-        });
+            .and_then(|v| Field::new(v.replace(", ", "."), Source::FileDetails));
     }
+}
+
+fn read_signer(path: &Path) -> Option<Field> {
+    let map = FileMap::open(path).ok()?;
+    let pe = pelite::PeFile::from_bytes(map.as_ref()).ok()?;
+    let name = signature::signer(pe.security().ok()?.certificate_data())?;
+    Field::new(name, Source::Signature)
 }
 
 fn text_sections(bytes: &[u8]) -> Vec<&[u8]> {
@@ -387,6 +400,15 @@ mod tests {
         // If it uses none of them, the app shows the file name.
         fs::write(&binary, b"nothing useful").unwrap();
         assert_eq!(read(&plugin).name, None);
+    }
+
+    /// Uses a signed program that comes with Windows.
+    #[cfg(windows)]
+    #[test]
+    fn signer_of_a_real_program() {
+        let explorer = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("explorer.exe");
+        assert_eq!(read_signer(&explorer), Field::new("Microsoft Windows", Source::Signature));
+        assert!(read(&explorer).vendor.unwrap().value.contains("Microsoft"));
     }
 
     #[test]

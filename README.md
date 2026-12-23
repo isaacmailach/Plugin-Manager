@@ -14,6 +14,18 @@ The code is written to work on Mac and Linux too, but those builds are on hold u
 It reads plugin files but **never loads them**, so it can't trigger iLok or other licence pop-ups.
 It runs as a normal user, and Windows asks for approval only when a change needs it.
 
+## Where plugin details come from
+
+For each detail, the first source that has it wins. They run from the VST3 standard to the least certain:
+
+1. `moduleinfo.json`, the VST3 standard's own file (`Info.plist` on Mac bundles)
+2. The Windows details you see under Properties > Details
+3. Another information file in the plugin's folder, if it refers to the plugin by its file name
+4. The digital signature (manufacturer only)
+5. Text inside the plugin file (name, category and VST version)
+
+Your own edits replace any of these. Nothing here is specific to a manufacturer, and anything not found is left blank.
+
 ## Try it
 
 Open the latest successful run on the [Actions page](../../actions), then download
