@@ -66,11 +66,7 @@ pub fn read(plugin: &Path) -> Metadata {
     if let Some(binary) = binary_of(plugin) {
         let stem = plugin.file_stem().unwrap_or_default().to_string_lossy();
         let search = (meta.name.is_none() && names::is_technical(&stem)).then(|| NameSearch::new(&stem));
-        let wanted = search.is_some();
         read_binary(&binary, &mut meta, search);
-        if wanted && meta.name.is_none() {
-            meta.name = Field::new(names::tidy(&stem), Source::FileName);
-        }
     }
     meta
 }
@@ -351,11 +347,11 @@ mod tests {
     #[test]
     fn technical_file_names_become_real_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("uaudio_la3a.vst3");
-        fs::write(&file, b"\0LA-3A\0").unwrap();
-        assert_eq!(read(&file).name, Field::new("LA-3A", Source::FileText));
+        let file = dir.path().join("maker_xy3a.vst3");
+        fs::write(&file, b"\0XY-3A\0").unwrap();
+        assert_eq!(read(&file).name, Field::new("XY-3A", Source::FileText));
         fs::write(&file, b"\0nothing useful\0").unwrap();
-        assert_eq!(read(&file).name, Field::new("LA3A", Source::FileName));
+        assert_eq!(read(&file).name, None); // so the file name is shown unchanged
     }
 
     #[test]

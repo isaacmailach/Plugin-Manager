@@ -1,19 +1,13 @@
-//! Better names for plugins whose files are called things like `uaudio_pultec_eqp-1a`.
+//! Finds the real name of a plugin whose file is called something like `maker_some_plugin`.
 //!
-//! The real name is often stored as text in the plugin file. A text only counts if it has
-//! the same letters and digits as the file name, so this can't pick up an unrelated name.
-
-/// Makers' prefixes that aren't part of the product's name.
-const PREFIXES: [&str; 1] = ["uaudio_"];
-const INITIALS: [&str; 3] = ["ua", "eq", "api"];
+//! The name may be stored as text in the plugin file. A text only counts if it has the same
+//! letters and digits as the file name, so this can't pick up an unrelated name. There are
+//! deliberately no rules for particular makers or plugins here: if nothing is found, the app
+//! shows the file name as it is.
 
 /// Lowercase with underscores: a name meant for computers.
 pub fn is_technical(stem: &str) -> bool {
     stem.contains('_') && !stem.contains(' ') && !stem.chars().any(char::is_uppercase)
-}
-
-fn product_part(stem: &str) -> &str {
-    PREFIXES.iter().find_map(|p| stem.strip_prefix(p)).unwrap_or(stem)
 }
 
 fn squash(s: &str) -> String {
@@ -28,9 +22,9 @@ pub struct NameSearch {
 
 impl NameSearch {
     pub fn new(stem: &str) -> NameSearch {
-        let product = squash(product_part(stem));
-        // Universal Audio's own labels for its plugins, which may come before the name.
-        let mut keys = vec![squash(stem), format!("uad{product}"), format!("uadx{product}"), product];
+        // The first word is often the maker's, and not part of the plugin's name.
+        let without_first = stem.split_once('_').map_or("", |(_, rest)| rest);
+        let mut keys = vec![squash(stem), squash(without_first)];
         keys.retain(|k| k.len() >= 4);
         NameSearch { keys, best: None }
     }
@@ -66,44 +60,13 @@ impl NameSearch {
     }
 }
 
-/// `uaudio_teletronix_la-2a_silver` becomes `Teletronix LA-2A Silver`.
-pub fn tidy(stem: &str) -> String {
-    let word = |w: &str| {
-        let no_vowels = w.len() <= 3 && !w.contains(['a', 'e', 'i', 'o', 'u', 'y']);
-        if no_vowels || INITIALS.contains(&w) || w.contains(|c: char| c.is_ascii_digit()) {
-            return w.to_uppercase();
-        }
-        let mut letters = w.chars();
-        letters.next().map_or(String::new(), |c| c.to_uppercase().chain(letters).collect())
-    };
-    let words: Vec<String> =
-        product_part(stem).split('_').filter(|w| !w.is_empty()).map(word).collect();
-    words.join(" ")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn tidied_names_from_a_real_folder() {
-        for (file, name) in [
-            ("uaudio_galaxy_tape_echo", "Galaxy Tape Echo"),
-            ("uaudio_la3a", "LA3A"),
-            ("uaudio_pultec_eqp-1a", "Pultec EQP-1A"),
-            ("uaudio_pultec_hlf-3c", "Pultec HLF-3C"),
-            ("uaudio_teletronix_la-2a_silver", "Teletronix LA-2A Silver"),
-            ("uaudio_teletronix_la-2a_tc", "Teletronix LA-2A TC"),
-            ("uaudio_topline_vocal_tune", "Topline Vocal Tune"),
-            ("uaudio_ua_1176", "UA 1176"),
-        ] {
-            assert!(is_technical(file));
-            assert_eq!(tidy(file), name);
-        }
-    }
-
-    #[test]
-    fn normal_names_are_left_alone() {
+    fn only_technical_names_need_a_search() {
+        assert!(is_technical("maker_tape_echo"));
         for name in ["Pro-Q 3", "Serum", "ValhallaRoom", "My_Plugin", "ozone"] {
             assert!(!is_technical(name), "{name}");
         }
@@ -111,15 +74,11 @@ mod tests {
 
     #[test]
     fn finds_the_best_spelling_of_the_same_name() {
-        let mut s = NameSearch::new("uaudio_la3a");
-        s.search(b"\0Teletronix\0uaudio_la3a\0LA3A\0LA-3A\0LA-2A\0");
-        assert_eq!(s.finish().unwrap(), "LA-3A");
+        let mut s = NameSearch::new("maker_xy3a");
+        s.search(b"\0Maker\0maker_xy3a\0XY3A\0XY-3A\0XY-2A\0");
+        assert_eq!(s.finish().unwrap(), "XY-3A");
 
-        let mut s = NameSearch::new("uaudio_polymax");
-        s.search(b"\0UADx PolyMAX\0PolyMAX is great\0PolyMAX\0");
-        assert_eq!(s.finish().unwrap(), "UADx PolyMAX");
-
-        let mut s = NameSearch::new("uaudio_pure_plate");
+        let mut s = NameSearch::new("maker_pure_plate");
         s.search(b"\0Reverb\0pure_plate\0Pure Plate/Main\0");
         assert_eq!(s.finish(), None);
     }

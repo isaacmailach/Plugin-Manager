@@ -50,9 +50,7 @@ Settings, edits, undo history and saved permissions are in `%LOCALAPPDATA%\Plugi
 1. Update checks from a separate repository of plugin versions, with links to downloads and manufacturer apps
 2. Selecting several plugins at once, to enable or disable them together
 3. A search box in the manufacturer filter
-4. Ctrl+Q to quit
-5. Work out makers' file name prefixes (such as `uaudio_`) from the files themselves, instead of a built-in list
-6. CLAP, LV2, Audio Units and AAX
-7. Installers, and Mac and Linux builds
+4. CLAP, LV2, Audio Units and AAX
+5. Installers, and Mac and Linux builds
 
 VST2 won't be supported.

@@ -242,7 +242,7 @@ fn details(p: &Plugin) -> Details {
     if !m.contains.is_empty() && m.category.is_none() {
         lines.remove(1);
     }
-    if m.name.as_ref().is_some_and(|n| matches!(n.source, Source::FileText | Source::FileName)) {
+    if m.name.as_ref().is_some_and(|n| n.source == Source::FileText) {
         lines.insert(0, line("Name", p.name(), &m.name));
     }
     // Only worth mentioning when something is wrong.

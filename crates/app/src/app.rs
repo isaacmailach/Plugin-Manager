@@ -427,6 +427,23 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let api = ui.global::<Api>();
     api.set_version(env!("CARGO_PKG_VERSION").into());
 
+    // Leaving halfway through a change would lose the record needed to undo it.
+    let c = ctx.clone();
+    let can_quit = move || c.api(|api| api.get_busy().is_empty()).unwrap_or(true);
+    let ok = can_quit.clone();
+    api.on_quit(move || {
+        if ok() {
+            let _ = slint::quit_event_loop();
+        }
+    });
+    ui.window().on_close_requested(move || {
+        if can_quit() {
+            slint::CloseRequestResponse::HideWindow
+        } else {
+            slint::CloseRequestResponse::KeepWindowShown
+        }
+    });
+
     let c = ctx.clone();
     api.on_rescan(move || c.spawn(|c| async move { c.rescan().await }));
 
