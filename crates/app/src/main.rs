@@ -1,1 +1,30 @@
-fn main(){}
+// No console window behind the app in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+#[cfg(debug_assertions)]
+mod demo;
+mod view;
+
+slint::include_modules!();
+
+fn main() {
+    // The hidden administrator copy: do one job, then leave without opening a window.
+    let args: Vec<_> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == pm_core::elevate::HELPER_FLAG) {
+        let code = match (args.get(2), args.get(3).and_then(|a| a.to_str())) {
+            (Some(job), Some(print)) => pm_core::elevate::helper_main(job.as_ref(), print),
+            _ => 1,
+        };
+        std::process::exit(code);
+    }
+
+    if let Err(e) = app::run() {
+        rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("Plugin Manager")
+            .set_description(format!("The app couldn't open its window.\n\n{e}"))
+            .show();
+        std::process::exit(1);
+    }
+}

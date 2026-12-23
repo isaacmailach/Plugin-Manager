@@ -1,0 +1,116 @@
+export struct PluginRow {
+    path: string,
+    name: string,
+    file: string,
+    vendor: string,
+    category: string,
+    version: string,
+    vst: string,
+    enabled: bool,      // what it will be once changes are applied
+    changed: bool,      // waiting to be applied
+    locked: bool,
+}
+
+export struct InfoLine {
+    label: string,
+    value: string,
+    source: string,
+}
+
+export struct Details {
+    path: string,
+    name: string,
+    subtitle: string,
+    lines: [InfoLine],
+    contains: string,
+    permission: string,
+    permission-detail: string,
+    can-repair: bool,
+    locked: bool,
+    edit-name: string,
+    edit-vendor: string,
+    edit-category: string,
+    edit-vst: string,
+}
+
+export struct RepairRow {
+    path: string,
+    name: string,
+    detail: string,
+    locked: bool,
+}
+
+export struct IssueRow {
+    path: string,
+    summary: string,
+    fixable: bool,
+}
+
+export struct HistoryRow {
+    index: int,
+    label: string,
+    when: string,
+    can-undo: bool,
+    undone: bool,
+}
+
+export struct FolderRow {
+    path: string,
+    note: string,
+    removable: bool,
+}
+
+export struct Ask {
+    title: string,
+    body: string,
+    items: string,
+    action: string,
+}
+
+export global Api {
+    in property <[PluginRow]> plugins;
+    in property <string> summary;
+    in property <string> version;
+    in property <[string]> vendors: ["All manufacturers"];
+    in property <int> pending;
+    in property <string> pending-text;
+    in property <int> sort-column: 1;
+    in property <bool> sort-down;
+    in property <bool> nothing-installed;
+
+    in property <bool> has-details;
+    in property <Details> details;
+
+    in property <bool> permissions-supported;
+    in property <int> attention;
+    in property <int> locked-count;
+    in property <[IssueRow]> issues;
+    in property <[RepairRow]> repairs;
+
+    in property <[HistoryRow]> history;
+    in property <[FolderRow]> folders;
+
+    in property <string> busy;
+    in-out property <string> message;
+    in-out property <bool> message-bad;
+    in property <bool> asking;
+    in property <Ask> ask;
+
+    callback rescan();
+    callback filter(string, int, string);
+    callback sort(int);
+    callback select(string);
+    callback close-details();
+    callback toggle(string);
+    callback apply();
+    callback discard();
+    callback show-in-folder(string);
+    callback save-edit(string, string, string, string, string);
+    callback repair(string);
+    callback repair-all();
+    callback fix-folder(string);
+    callback undo(int);
+    callback add-folder();
+    callback remove-folder(string);
+    callback answer(bool);
+}
