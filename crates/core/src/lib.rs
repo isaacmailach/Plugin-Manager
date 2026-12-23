@@ -5,6 +5,7 @@
 
 pub mod elevate;
 pub mod folders;
+pub mod manifest;
 pub mod metadata;
 pub mod model;
 pub mod names;

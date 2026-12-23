@@ -1,8 +1,10 @@
 //! Reads plugin details from files, without ever loading a plugin.
 //!
-//! Order of trust: `moduleinfo.json`, then file details, then text in the plugin file.
+//! Order of trust: `moduleinfo.json`, then file details, then other information files that
+//! came with the plugin, then text in the plugin file.
 //! Anything ambiguous is left blank; a blank is better than a wrong answer.
 
+use crate::manifest;
 use crate::model::{Field, Metadata, Source};
 use crate::names::{self, NameSearch};
 use crate::store::MetaCache;
@@ -65,8 +67,21 @@ pub fn read(plugin: &Path) -> Metadata {
     }
     if let Some(binary) = binary_of(plugin) {
         let stem = plugin.file_stem().unwrap_or_default().to_string_lossy();
-        let search = (meta.name.is_none() && names::is_technical(&stem)).then(|| NameSearch::new(&stem));
+        let extra = manifest::read(plugin, &stem);
+        let search = (meta.name.is_none() && names::is_technical(&stem))
+            .then(|| NameSearch::new(&stem, extra.names));
+        let technical = search.is_some();
         read_binary(&binary, &mut meta, search);
+        let fill = |field: &mut Option<Field>, text: Option<String>| {
+            if field.is_none() {
+                *field = Field::new(text.unwrap_or_default(), Source::Manifest);
+            }
+        };
+        if technical {
+            fill(&mut meta.name, extra.plain_name);
+        }
+        fill(&mut meta.vendor, extra.vendor);
+        fill(&mut meta.version, extra.version);
     }
     meta
 }
@@ -352,6 +367,30 @@ mod tests {
         assert_eq!(read(&file).name, Field::new("XY-3A", Source::FileText));
         fs::write(&file, b"\0nothing useful\0").unwrap();
         assert_eq!(read(&file).name, None); // so the file name is shown unchanged
+    }
+
+    #[test]
+    fn information_file_fills_the_gaps() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = dir.path().join("maker_opto.vst3");
+        let (code, res) = (plugin.join("Contents/x86_64-win"), plugin.join("Contents/Resources"));
+        fs::create_dir_all(&code).unwrap();
+        fs::create_dir_all(&res).unwrap();
+        let json = r#"{"id":"maker_opto","short_name":"Mk Opto","bundle_name":"Maker Opto Plus",
+            "name":"Opto Plus","author":"Maker Audio"}"#;
+        fs::write(res.join("info.json"), json).unwrap();
+        let binary = code.join("maker_opto.vst3");
+
+        // The name the plugin's own code uses wins.
+        fs::write(&binary, b"\0Maker Opto Plus\0Fx|Dynamics\0").unwrap();
+        let m = read(&plugin);
+        assert_eq!(m.name.unwrap().value, "Maker Opto Plus");
+        assert_eq!(m.vendor, Field::new("Maker Audio", Source::Manifest));
+        assert_eq!(m.category.unwrap().value, "Fx|Dynamics");
+
+        // Otherwise, the one simply called "name".
+        fs::write(&binary, b"nothing useful").unwrap();
+        assert_eq!(read(&plugin).name, Field::new("Opto Plus", Source::Manifest));
     }
 
     #[test]

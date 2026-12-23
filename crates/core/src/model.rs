@@ -24,6 +24,8 @@ pub enum Source {
     ModuleInfo,
     /// Windows version details or a Mac `Info.plist`.
     FileDetails,
+    /// Another information file that came with the plugin.
+    Manifest,
     /// Text found inside the plugin file. Usually right, but not guaranteed.
     FileText,
     /// Typed in by the user.
@@ -35,6 +37,7 @@ impl Source {
         match self {
             Source::ModuleInfo => "from the plugin's module info",
             Source::FileDetails => "from the file's details",
+            Source::Manifest => "from the plugin's own files",
             Source::FileText => "found in the plugin file",
             Source::Manual => "entered by you",
         }

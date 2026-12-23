@@ -1,7 +1,8 @@
 //! Finds the real name of a plugin whose file is called something like `maker_some_plugin`.
 //!
 //! The name may be stored as text in the plugin file. A text only counts if it has the same
-//! letters and digits as the file name, so this can't pick up an unrelated name. There are
+//! letters and digits as the file name, or if it's a name from the plugin's information file,
+//! so this can't pick up an unrelated name. There are
 //! deliberately no rules for particular makers or plugins here: if nothing is found, the app
 //! shows the file name as it is.
 
@@ -18,15 +19,18 @@ fn squash(s: &str) -> String {
 pub struct NameSearch {
     keys: Vec<String>,
     best: Option<(u32, String)>,
+    /// Names from an information file, and whether the plugin's code uses each one too.
+    /// The one it uses is normally what a DAW shows.
+    hints: Vec<(String, bool)>,
 }
 
 impl NameSearch {
-    pub fn new(stem: &str) -> NameSearch {
+    pub fn new(stem: &str, hints: Vec<String>) -> NameSearch {
         // The first word is often the maker's, and not part of the plugin's name.
         let without_first = stem.split_once('_').map_or("", |(_, rest)| rest);
         let mut keys = vec![squash(stem), squash(without_first)];
         keys.retain(|k| k.len() >= 4);
-        NameSearch { keys, best: None }
+        NameSearch { keys, best: None, hints: hints.into_iter().map(|h| (h, false)).collect() }
     }
 
     pub fn offer(&mut self, text: &str) {
@@ -50,13 +54,17 @@ impl NameSearch {
             if (3..=64).contains(&piece.len())
                 && let Ok(text) = std::str::from_utf8(piece)
             {
+                for hint in self.hints.iter_mut().filter(|h| h.0 == text) {
+                    hint.1 = true;
+                }
                 self.offer(text);
             }
         }
     }
 
     pub fn finish(self) -> Option<String> {
-        self.best.map(|b| b.1)
+        let confirmed = self.hints.into_iter().filter(|h| h.1).map(|h| h.0);
+        confirmed.max_by_key(String::len).or(self.best.map(|b| b.1))
     }
 }
 
@@ -74,11 +82,11 @@ mod tests {
 
     #[test]
     fn finds_the_best_spelling_of_the_same_name() {
-        let mut s = NameSearch::new("maker_xy3a");
+        let mut s = NameSearch::new("maker_xy3a", vec![]);
         s.search(b"\0Maker\0maker_xy3a\0XY3A\0XY-3A\0XY-2A\0");
         assert_eq!(s.finish().unwrap(), "XY-3A");
 
-        let mut s = NameSearch::new("maker_pure_plate");
+        let mut s = NameSearch::new("maker_pure_plate", vec![]);
         s.search(b"\0Reverb\0pure_plate\0Pure Plate/Main\0");
         assert_eq!(s.finish(), None);
     }
