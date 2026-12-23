@@ -7,6 +7,7 @@ pub mod elevate;
 pub mod folders;
 pub mod metadata;
 pub mod model;
+pub mod names;
 pub mod ops;
 pub mod perms;
 pub mod scan;

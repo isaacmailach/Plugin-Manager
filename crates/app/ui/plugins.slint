@@ -185,24 +185,20 @@ component DetailsPanel inherits Rectangle {
                     }
                 }
 
-                if Api.details.permission != "": Rectangle {
+                if Api.details.problem != "": Rectangle {
                     border-radius: 8px;
-                    background: Api.details.locked ? Theme.bad-back : Theme.hover;
+                    background: Theme.bad-back;
                     VerticalLayout {
                         padding: 12px;
                         spacing: 6px;
-                        Label {
-                            text: Api.details.permission;
-                            font-weight: 600;
-                            color: Api.details.locked ? Theme.bad : Theme.text;
-                        }
-                        Paragraph { text: Api.details.permission-detail; font-size: 12px; }
-                        if Api.details.can-repair: HorizontalLayout {
+                        Label { text: "Locked"; font-weight: 600; color: Theme.bad; }
+                        Paragraph { text: Api.details.problem; font-size: 12px; }
+                        HorizontalLayout {
                             alignment: start;
                             padding-top: 4px;
                             Btn {
                                 text: "Repair permissions";
-                                primary: Api.details.locked;
+                                primary: true;
                                 clicked => { Api.repair(Api.details.path); }
                             }
                         }

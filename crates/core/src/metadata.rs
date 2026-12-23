@@ -4,6 +4,7 @@
 //! Anything ambiguous is left blank; a blank is better than a wrong answer.
 
 use crate::model::{Field, Metadata, Source};
+use crate::names::{self, NameSearch};
 use crate::store::MetaCache;
 use memchr::memmem;
 use object::{Object, ObjectSection, SectionKind};
@@ -63,7 +64,13 @@ pub fn read(plugin: &Path) -> Metadata {
         read_plist(&plugin.join("Contents/Info.plist"), &mut meta);
     }
     if let Some(binary) = binary_of(plugin) {
-        read_binary(&binary, &mut meta);
+        let stem = plugin.file_stem().unwrap_or_default().to_string_lossy();
+        let search = (meta.name.is_none() && names::is_technical(&stem)).then(|| NameSearch::new(&stem));
+        let wanted = search.is_some();
+        read_binary(&binary, &mut meta, search);
+        if wanted && meta.name.is_none() {
+            meta.name = Field::new(names::tidy(&stem), Source::FileName);
+        }
     }
     meta
 }
@@ -157,12 +164,12 @@ fn read_plist(path: &Path, meta: &mut Metadata) {
     }
 }
 
-fn read_binary(path: &Path, meta: &mut Metadata) {
+fn read_binary(path: &Path, meta: &mut Metadata, mut name: Option<NameSearch>) {
     let Ok(map) = FileMap::open(path) else { return };
     let bytes: &[u8] = map.as_ref();
-    read_windows_details(bytes, meta);
+    read_windows_details(bytes, meta, &mut name);
 
-    if meta.sdk_version.is_some() && (meta.category.is_some() || !meta.contains.is_empty()) {
+    if name.is_none() && meta.sdk_version.is_some() && (meta.category.is_some() || !meta.contains.is_empty()) {
         return;
     }
     let mut versions = BTreeSet::new();
@@ -170,6 +177,12 @@ fn read_binary(path: &Path, meta: &mut Metadata) {
     for chunk in text_sections(bytes) {
         find_sdk_versions(chunk, &mut versions);
         find_categories(chunk, &mut categories);
+        if let Some(name) = &mut name {
+            name.search(chunk);
+        }
+    }
+    if let Some(found) = name.and_then(NameSearch::finish) {
+        meta.name = Field::new(found, Source::FileText);
     }
     // More than one candidate means we can't tell which is the plugin's own.
     let only = |set: BTreeSet<String>| {
@@ -183,7 +196,7 @@ fn read_binary(path: &Path, meta: &mut Metadata) {
     }
 }
 
-fn read_windows_details(bytes: &[u8], meta: &mut Metadata) {
+fn read_windows_details(bytes: &[u8], meta: &mut Metadata, name: &mut Option<NameSearch>) {
     let Ok(info) = pelite::PeFile::from_bytes(bytes)
         .map_err(|_| ())
         .and_then(|pe| pe.resources().map_err(|_| ()))
@@ -197,6 +210,13 @@ fn read_windows_details(bytes: &[u8], meta: &mut Metadata) {
             .find_map(|lang| info.value(*lang, key))
             .and_then(|v| Field::new(v.trim_matches('\0'), Source::FileDetails))
     };
+    if let Some(name) = name {
+        for key in ["ProductName", "FileDescription", "InternalName"] {
+            if let Some(f) = get(key) {
+                name.offer(&f.value);
+            }
+        }
+    }
     if meta.vendor.is_none() {
         meta.vendor = get("CompanyName");
     }
@@ -326,6 +346,16 @@ mod tests {
         let m = read(&file);
         assert_eq!(m.sdk_version.unwrap().value, "3.6.14");
         assert!(m.category.is_none());
+    }
+
+    #[test]
+    fn technical_file_names_become_real_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("uaudio_la3a.vst3");
+        fs::write(&file, b"\0LA-3A\0").unwrap();
+        assert_eq!(read(&file).name, Field::new("LA-3A", Source::FileText));
+        fs::write(&file, b"\0nothing useful\0").unwrap();
+        assert_eq!(read(&file).name, Field::new("LA3A", Source::FileName));
     }
 
     #[test]

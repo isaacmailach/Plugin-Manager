@@ -4,7 +4,7 @@ use crate::app::{State, update_model};
 use crate::{Api, Details, FolderRow, HistoryRow, InfoLine, IssueRow, PluginRow, RepairRow};
 use chrono::{Local, TimeZone};
 use pm_core::ops::Op;
-use pm_core::{Field, FolderKind, PermStatus, Plugin, pretty_category};
+use pm_core::{Field, FolderKind, PermStatus, Plugin, Source, pretty_category};
 use slint::{Model, ModelRc, SharedString, VecModel};
 use std::cmp::Ordering;
 
@@ -78,21 +78,6 @@ fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-fn permission_words(status: &PermStatus) -> (&'static str, String) {
-    match status {
-        PermStatus::Ok => ("Permissions are fine", "Works for every account on this PC.".into()),
-        PermStatus::Locked(why) => (
-            "Locked",
-            format!("{why} Other accounts can't, unless their DAW runs as administrator."),
-        ),
-        PermStatus::Custom => (
-            "Has its own permissions",
-            "Works for every account, but won't follow changes to your VST3 folder's permissions.".into(),
-        ),
-        PermStatus::NotChecked => ("", String::new()),
-    }
-}
-
 /// Updates the manufacturer menu. Returns true if it changed, which also resets the
 /// menu to its first option, so the caller must clear the filter to match.
 pub fn refresh_vendors(api: &Api, s: &State) -> bool {
@@ -163,26 +148,23 @@ pub fn refresh(api: &Api, s: &State) {
         api.set_details(details(p));
     }
 
-    let mut repairs: Vec<RepairRow> = s
-        .plugins
-        .iter()
-        .filter(|p| matches!(p.perm, PermStatus::Locked(_) | PermStatus::Custom))
-        .map(|p| RepairRow {
-            path: p.path.to_string_lossy().as_ref().into(),
-            name: p.name().into(),
-            detail: match &p.perm {
-                PermStatus::Locked(why) => why.into(),
-                other => permission_words(other).1.into(),
-            },
-            locked: p.perm.needs_repair(),
-        })
-        .collect();
-    repairs.sort_by_key(|r| !r.locked);
-    let locked = repairs.iter().filter(|r| r.locked).count();
+    let row = |p: &Plugin, detail: &str| RepairRow {
+        path: p.path.to_string_lossy().as_ref().into(),
+        name: p.name().into(),
+        detail: detail.into(),
+    };
+    let (mut locked, mut custom) = (Vec::new(), Vec::new());
+    for p in &s.plugins {
+        match &p.perm {
+            PermStatus::Locked(why) => locked.push(row(p, why)),
+            PermStatus::Custom => custom.push(row(p, "")),
+            _ => {}
+        }
+    }
     api.set_permissions_supported(s.permissions_supported);
-    api.set_locked_count(locked as i32);
-    api.set_attention((locked + s.issues.len()) as i32);
-    api.set_repairs(model(repairs));
+    api.set_attention((locked.len() + s.issues.len()) as i32);
+    api.set_locked_plugins(model(locked));
+    api.set_custom_plugins(model(custom));
     api.set_issues(model(
         s.issues
             .iter()
@@ -255,22 +237,28 @@ fn details(p: &Plugin) -> Details {
         line("Category", category(p), &m.category),
         line("Plugin version", text(&m.version), &m.version),
         line("VST version", text(&m.sdk_version), &m.sdk_version),
-        line("Location", p.path.display().to_string(), &None),
+        line("File", p.path.display().to_string(), &None),
     ];
     if !m.contains.is_empty() && m.category.is_none() {
         lines.remove(1);
     }
-    let (permission, detail) = permission_words(&p.perm);
+    if m.name.as_ref().is_some_and(|n| matches!(n.source, Source::FileText | Source::FileName)) {
+        lines.insert(0, line("Name", p.name(), &m.name));
+    }
+    // Only worth mentioning when something is wrong.
+    let problem = match &p.perm {
+        PermStatus::Locked(why) => {
+            format!("{why} Other accounts can't, unless their DAW runs as administrator.")
+        }
+        _ => String::new(),
+    };
     Details {
         path: p.path.to_string_lossy().as_ref().into(),
         name: p.name().into(),
         subtitle: format!("VST3, {}", if p.enabled { "enabled" } else { "disabled" }).into(),
         lines: model(lines),
         contains: m.contains.join(", ").into(),
-        permission: permission.into(),
-        permission_detail: detail.into(),
-        can_repair: matches!(p.perm, PermStatus::Locked(_) | PermStatus::Custom),
-        locked: p.perm.needs_repair(),
+        problem: problem.into(),
         edit_name: p.name().into(),
         edit_vendor: text(&m.vendor).into(),
         edit_category: category(p).into(),

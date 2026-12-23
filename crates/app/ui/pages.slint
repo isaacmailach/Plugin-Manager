@@ -1,6 +1,6 @@
 import { ScrollView, AboutSlint } from "std-widgets.slint";
 import { Theme, Label, Paragraph, Title, Icon, Btn, Chip, Card } from "theme.slint";
-import { Api } from "types.slint";
+import { Api, RepairRow } from "types.slint";
 
 component Page inherits ScrollView {
     in property <string> title;
@@ -28,6 +28,60 @@ component Section inherits Text {
 component Divider inherits Rectangle {
     height: 1px;
     background: Theme.line;
+}
+
+component RepairGroup inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <[RepairRow]> items;
+    in property <string> one;
+    in property <string> all;
+    in property <bool> primary;
+    callback run-all();
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Section { text: root.title; }
+            if root.note != "": Paragraph { text: root.note; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Btn {
+                text: root.all;
+                primary: root.primary;
+                enabled: root.items.length > 0;
+                clicked => { root.run-all(); }
+            }
+        }
+    }
+    if root.items.length > 0: Card {
+        VerticalLayout {
+            for item[i] in root.items: VerticalLayout {
+                if i > 0: Divider { }
+                HorizontalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Label { text: item.name; font-weight: 500; }
+                        if item.detail != "": Paragraph { text: item.detail; font-size: 12px; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn { text: root.one; clicked => { Api.repair(item.path); } }
+                    }
+                }
+            }
+        }
+    }
 }
 
 export component PermissionsPage inherits Page {
@@ -60,59 +114,26 @@ export component PermissionsPage inherits Page {
         }
     }
 
-    if Api.permissions-supported && Api.repairs.length == 0 && Api.busy == "": Card {
-        HorizontalLayout {
-            padding: 16px;
-            spacing: 12px;
-            VerticalLayout {
-                alignment: center;
-                Icon { source: @image-url("../assets/check.svg"); colorize: Theme.good; }
-            }
-            Label { horizontal-stretch: 1; text: "Every plugin works for every account on this PC."; }
-        }
+    if Api.permissions-supported: RepairGroup {
+        title: Api.locked-plugins.length == 0 ? "No locked plugins"
+            : Api.locked-plugins.length == 1 ? "1 locked plugin"
+            : Api.locked-plugins.length + " locked plugins";
+        note: Api.locked-plugins.length == 0 ? "Every plugin works for every account on this PC." : "";
+        items: Api.locked-plugins;
+        one: "Repair";
+        all: "Repair all";
+        primary: true;
+        run-all => { Api.repair-all(true); }
     }
 
-    if Api.repairs.length > 0: VerticalLayout {
-        spacing: 12px;
-        HorizontalLayout {
-            Section {
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-                text: Api.locked-count == 0 ? "No locked plugins" : Api.locked-count == 1 ? "1 locked plugin" : Api.locked-count + " locked plugins";
-            }
-            if Api.locked-count > 1: Btn {
-                text: "Repair all";
-                primary: true;
-                clicked => { Api.repair-all(); }
-            }
-        }
-        Card {
-            VerticalLayout {
-                for item[i] in Api.repairs: VerticalLayout {
-                    if i > 0: Divider { }
-                    HorizontalLayout {
-                        padding: 14px;
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        spacing: 14px;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            Label { text: item.name; font-weight: 500; }
-                            Paragraph { text: item.detail; font-size: 12px; }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Btn {
-                                text: item.locked ? "Repair" : "Reset";
-                                clicked => { Api.repair(item.path); }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    if Api.custom-plugins.length > 0: RepairGroup {
+        title: Api.custom-plugins.length == 1 ? "1 plugin with its own permissions"
+            : Api.custom-plugins.length + " plugins with their own permissions";
+        note: "These work for every account, so resetting them is optional. It makes them follow your VST3 folder's permissions.";
+        items: Api.custom-plugins;
+        one: "Reset";
+        all: "Reset all";
+        run-all => { Api.repair-all(false); }
     }
 }
 

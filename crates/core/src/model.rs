@@ -26,6 +26,8 @@ pub enum Source {
     FileDetails,
     /// Text found inside the plugin file. Usually right, but not guaranteed.
     FileText,
+    /// The file name, made easier to read.
+    FileName,
     /// Typed in by the user.
     Manual,
 }
@@ -36,6 +38,7 @@ impl Source {
             Source::ModuleInfo => "from the plugin's module info",
             Source::FileDetails => "from the file's details",
             Source::FileText => "found in the plugin file",
+            Source::FileName => "tidied from the file name",
             Source::Manual => "entered by you",
         }
     }

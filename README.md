@@ -48,7 +48,9 @@ Settings, edits, undo history and saved permissions are in `%LOCALAPPDATA%\Plugi
 ## Next
 
 1. Update checks from a separate repository of plugin versions, with links to downloads and manufacturer apps
-2. CLAP, LV2, Audio Units and AAX
-3. Installers
+2. Selecting several plugins at once, to enable or disable them together
+3. A search box in the manufacturer filter
+4. CLAP, LV2, Audio Units and AAX
+5. Installers, and Mac and Linux builds
 
 VST2 won't be supported.

@@ -8,7 +8,7 @@ use pm_core::folders::{self, default_folders};
 use pm_core::ops::{Op, OpResult, toggle};
 use pm_core::scan::{ScanResult, scan};
 use pm_core::store::{HistoryEntry, Override, Overrides, Settings, Store, now, override_key};
-use pm_core::{FolderIssue, FolderKind, Metadata, Plugin, PluginFolder};
+use pm_core::{FolderIssue, FolderKind, Metadata, PermStatus, Plugin, PluginFolder};
 use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -490,13 +490,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
     });
 
     let c = ctx.clone();
-    api.on_repair_all(move || {
+    api.on_repair_all(move |locked| {
         let all: Vec<PathBuf> = c
             .state
             .borrow()
             .plugins
             .iter()
-            .filter(|p| p.perm.needs_repair())
+            .filter(|p| if locked { p.perm.needs_repair() } else { p.perm == PermStatus::Custom })
             .map(|p| p.path.clone())
             .collect();
         c.spawn(|c| async move { c.repair(all).await });
