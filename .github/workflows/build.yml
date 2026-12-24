@@ -1,10 +1,11 @@
 name: Build
 
-# Windows only for now, to save GitHub Actions minutes. The code still works on Mac and
-# Linux; add those back as a matrix when the app is ready for them.
+# To save GitHub Actions minutes, a normal push only builds for Windows. Mac and Linux are
+# built too when the commit message contains "[all systems]", or when this is started by
+# hand from the Actions page.
 on:
   push:
-    branches: [main, rebuild]
+    branches: [main, formats]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 
@@ -29,7 +30,7 @@ jobs:
             ~/.cargo/git
             target
           key: windows-release-${{ hashFiles('Cargo.lock') }}
-          restore-keys: Windows-
+          restore-keys: windows-release-
       # Tests use the same build as the download, so everything is compiled only once.
       - name: Test
         run: cargo test --workspace --release --locked
@@ -60,4 +61,61 @@ jobs:
         with:
           name: Plugin-Manager-Windows
           path: target/release/plugin-manager.exe
+          if-no-files-found: error
+
+  others:
+    name: ${{ matrix.name }}
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all systems]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: Mac, file: "Plugin Manager.zip" }
+          - { os: ubuntu-latest, name: Linux, file: plugin-manager.tar.gz }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 xvfb
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-release-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-release-
+      - name: Test
+        run: cargo test --workspace --release --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package for Mac
+        if: runner.os == 'macOS'
+        run: |
+          app="Plugin Manager.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp target/release/plugin-manager "$app/Contents/MacOS/"
+          cp crates/app/assets/icon.icns "$app/Contents/Resources/"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          sed "s/VERSION/$version/" packaging/Info.plist > "$app/Contents/Info.plist"
+          plutil -lint "$app/Contents/Info.plist"
+          # Apple Silicon refuses unsigned programs. This signature has no identity behind it.
+          codesign --force --sign - "$app"
+          ditto -c -k --keepParent "$app" "Plugin Manager.zip"
+          "$app/Contents/MacOS/plugin-manager" & pid=$!
+          sleep 8; kill -0 $pid && kill $pid
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir plugin-manager
+          cp target/release/plugin-manager crates/app/assets/icon.svg packaging/plugin-manager.desktop plugin-manager/
+          tar czf plugin-manager.tar.gz plugin-manager
+          SLINT_BACKEND=winit-software xvfb-run -a target/release/plugin-manager & pid=$!
+          sleep 8; kill -0 $pid && kill $pid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Plugin-Manager-${{ matrix.name }}
+          path: ${{ matrix.file }}
           if-no-files-found: error

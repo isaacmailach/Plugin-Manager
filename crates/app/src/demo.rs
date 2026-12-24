@@ -1,9 +1,10 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
-//! `cargo run -- --demo` (add a page number, 0 to 3, to open that page).
+//! `cargo run -- --demo` (add a page number, 0 to 3, to open that page, or 4 for
+//! the first-start screen).
 
-use crate::app::State;
+use crate::app::{Choice, State};
 use pm_core::store::HistoryEntry;
-use pm_core::{Field, FolderIssue, FolderKind, Metadata, PermStatus, Plugin, Source};
+use pm_core::{Field, FolderIssue, FolderKind, Format, Metadata, PermStatus, Plugin, Source};
 use std::path::PathBuf;
 
 pub fn requested() -> Option<i32> {
@@ -14,6 +15,12 @@ pub fn requested() -> Option<i32> {
 
 pub fn fill(s: &mut State) {
     s.permissions_supported = true;
+    s.available = vec![Format::Vst3, Format::Clap, Format::Aax, Format::Lv2];
+    s.settings.formats = Some(vec![Format::Vst3, Format::Clap, Format::Aax]);
+    if requested() == Some(4) {
+        let found = [(Format::Vst3, 374), (Format::Clap, 21), (Format::Aax, 0), (Format::Lv2, 0)].into();
+        s.choosing = Some(Choice { on: vec![Format::Vst3, Format::Clap], found });
+    }
     let root = PathBuf::from(r"C:\Program Files\Common Files\VST3");
     let locked = || PermStatus::Locked("Only SYSTEM, Administrators and sam can use it.".into());
     let rows = [
@@ -35,6 +42,11 @@ pub fn fill(s: &mut State) {
         .map(|(name, vendor, category, version, sdk, perm, enabled)| Plugin {
             path: root.join(format!("{name}.vst3")),
             root: root.clone(),
+            format: match name {
+                "Basin Reverb" | "Quarry Bass" => Format::Clap,
+                "Glasswing EQ" => Format::Aax,
+                _ => Format::Vst3,
+            },
             folder_kind: FolderKind::Shared,
             enabled,
             meta: Metadata {

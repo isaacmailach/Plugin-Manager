@@ -1,3 +1,4 @@
+use crate::format::Format;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -15,6 +16,7 @@ pub enum FolderKind {
 pub struct PluginFolder {
     pub path: PathBuf,
     pub kind: FolderKind,
+    pub format: Format,
 }
 
 /// Where a piece of metadata came from, so the app can be honest about it.
@@ -22,6 +24,8 @@ pub struct PluginFolder {
 pub enum Source {
     /// `moduleinfo.json`, written by the manufacturer for exactly this purpose.
     ModuleInfo,
+    /// The description every LV2 plugin and most Audio Units come with.
+    Description,
     /// Windows version details or a Mac `Info.plist`.
     FileDetails,
     /// Another information file that came with the plugin.
@@ -40,6 +44,7 @@ impl Source {
     pub fn label(self) -> &'static str {
         match self {
             Source::ModuleInfo => "from the plugin's module info",
+            Source::Description => "from the plugin's own description",
             Source::FileDetails => "from the file's details",
             Source::Manifest => "from the plugin's own files",
             Source::Signature => "from its digital signature",
@@ -97,6 +102,7 @@ impl PermStatus {
 #[derive(Clone, Debug)]
 pub struct Plugin {
     pub path: PathBuf,
+    pub format: Format,
     /// The folder it belongs to when enabled, even if it is disabled now.
     pub root: PathBuf,
     pub folder_kind: FolderKind,

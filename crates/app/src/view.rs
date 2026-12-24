@@ -1,12 +1,12 @@
 //! Turns the app's state into the words and rows on screen.
 
 use crate::app::{State, update_model};
-use crate::{Api, Details, FolderRow, HistoryRow, Group, InfoLine, IssueRow, PluginRow, RepairRow, VendorRow};
+use crate::{Api, Details, FolderRow, FormatRow, HistoryRow, Group, InfoLine, IssueRow, PluginRow, RepairRow, VendorRow};
 use chrono::{Local, TimeZone};
-use pm_core::folders::folder_32bit;
+use pm_core::format::is_32bit_folder;
 use pm_core::ops::Op;
-use pm_core::{Field, FolderKind, PermStatus, Plugin, Source, pretty_category};
-use slint::{ModelRc, VecModel};
+use pm_core::{Field, FolderKind, Format, PermStatus, Plugin, Source, pretty_category};
+use slint::{Model, ModelRc, SharedString, VecModel};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -135,7 +135,6 @@ fn group(s: &State) -> Group {
 }
 
 pub fn refresh(api: &Api, s: &State) {
-    let x86 = folder_32bit();
     let rows = s
         .visible()
         .into_iter()
@@ -149,10 +148,11 @@ pub fn refresh(api: &Api, s: &State) {
                 category: category(p).into(),
                 version: text(&p.meta.version).into(),
                 vst: text(&p.meta.sdk_version).into(),
+                format: p.format.short_label().into(),
                 enabled: s.will_be_enabled(p),
                 changed,
                 locked: p.perm.needs_repair(),
-                bits32: x86.as_ref() == Some(&p.root),
+                bits32: is_32bit_folder(&p.root),
                 selected: s.selection.contains(&p.path),
             }
         })
@@ -244,29 +244,65 @@ pub fn refresh(api: &Api, s: &State) {
             .collect(),
     ));
 
-    api.set_folders(model(
-        s.folders()
-            .iter()
-            .map(|f| {
-                let found = s.plugins.iter().filter(|p| p.root == f.path).count();
-                let kind = match f.kind {
-                    FolderKind::Shared => "Shared by every account",
-                    FolderKind::PerUser => "Only for your account",
-                    FolderKind::Custom => "Added by you",
-                };
-                let state = if f.path.is_dir() || found > 0 {
-                    count(found, "plugin", "plugins")
-                } else {
-                    "doesn't exist, which is fine".into()
-                };
-                FolderRow {
-                    path: f.path.to_string_lossy().as_ref().into(),
-                    note: format!("{kind} · {state}").into(),
-                    removable: f.kind == FolderKind::Custom,
-                }
-            })
-            .collect(),
-    ));
+    refresh_formats(api, s);
+}
+
+fn refresh_formats(api: &Api, s: &State) {
+    let on = s.choosing.as_ref().map_or_else(|| s.formats(), |c| c.on.clone());
+    api.set_choosing(s.choosing.is_some());
+    api.set_can_continue(!on.is_empty());
+    let rows = s
+        .available
+        .iter()
+        .map(|format| FormatRow {
+            id: Format::ALL.iter().position(|f| f == format).unwrap_or(0) as i32,
+            name: format.label().into(),
+            about: format.about().into(),
+            on: on.contains(format),
+            found: s
+                .choosing
+                .as_ref()
+                .and_then(|c| c.found.get(format))
+                .map_or(String::new(), |n| if *n == 0 { "None found".into() } else { format!("{n} found") })
+                .into(),
+            folders: model(folder_rows(s, *format)),
+        })
+        .collect();
+    api.set_formats(model(rows));
+
+    let formats = s.formats();
+    api.set_many_formats(formats.len() > 1);
+    let mut options: Vec<SharedString> = vec!["All formats".into()];
+    options.extend(formats.iter().map(|f| SharedString::from(f.label())));
+    if !api.get_format_options().iter().eq(options.iter().cloned()) {
+        api.set_format_options(model(options));
+    }
+    let index = s.format.and_then(|f| formats.iter().position(|x| *x == f)).map_or(0, |i| i + 1);
+    api.set_format_index(index as i32);
+}
+
+fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
+    s.folders_of(format, s.settings.include_32bit)
+        .iter()
+        .map(|f| {
+            let found = s.plugins.iter().filter(|p| p.root == f.path && p.format == format).count();
+            let kind = match f.kind {
+                FolderKind::Shared => "Shared by every account",
+                FolderKind::PerUser => "Only for your account",
+                FolderKind::Custom => "Added by you",
+            };
+            let state = if f.path.is_dir() || found > 0 {
+                count(found, "plugin", "plugins")
+            } else {
+                "doesn't exist, which is fine".into()
+            };
+            FolderRow {
+                path: f.path.to_string_lossy().as_ref().into(),
+                note: format!("{kind} · {state}").into(),
+                removable: f.kind == FolderKind::Custom,
+            }
+        })
+        .collect()
 }
 
 fn when(seconds: u64) -> String {
@@ -288,9 +324,11 @@ fn details(p: &Plugin) -> Details {
         line("Manufacturer", text(&m.vendor), &m.vendor),
         line("Category", category(p), &m.category),
         line("Plugin version", text(&m.version), &m.version),
-        line("VST version", text(&m.sdk_version), &m.sdk_version),
         line("File", p.path.display().to_string(), &None),
     ];
+    if p.format == Format::Vst3 {
+        lines.insert(3, line("VST version", text(&m.sdk_version), &m.sdk_version));
+    }
     if !m.contains.is_empty() && m.category.is_none() {
         lines.remove(1);
     }
@@ -307,9 +345,10 @@ fn details(p: &Plugin) -> Details {
     Details {
         path: p.path.to_string_lossy().as_ref().into(),
         name: p.name().into(),
-        subtitle: format!("VST3, {}", if p.enabled { "enabled" } else { "disabled" }).into(),
+        subtitle: format!("{}, {}", p.format.label(), if p.enabled { "enabled" } else { "disabled" }).into(),
         lines: model(lines),
         contains: m.contains.join(", ").into(),
+        is_vst3: p.format == Format::Vst3,
         problem: problem.into(),
         edit_name: p.name().into(),
         edit_vendor: text(&m.vendor).into(),

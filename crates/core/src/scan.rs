@@ -1,6 +1,8 @@
 //! Finds plugins on disk.
 
 use crate::folders::disabled_root;
+use crate::format::Format;
+use crate::lv2;
 use crate::metadata;
 use crate::model::*;
 use crate::perms;
@@ -18,13 +20,9 @@ pub struct ScanResult {
     pub warnings: Vec<String>,
 }
 
-pub fn is_vst3(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("vst3"))
-}
-
-/// Lists `.vst3` files and bundles without looking inside bundles.
+/// Lists one format's plugins without looking inside bundles of any format.
 /// A missing folder is normal and simply has no plugins.
-fn find(root: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
+fn find(root: &Path, format: Format, warnings: &mut Vec<String>) -> Vec<PathBuf> {
     let mut found = Vec::new();
     if !root.is_dir() {
         return found;
@@ -32,13 +30,15 @@ fn find(root: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
     let mut walk = WalkDir::new(root).min_depth(1).into_iter();
     while let Some(next) = walk.next() {
         match next {
-            Ok(entry) if is_vst3(entry.path()) => {
+            Ok(entry) => {
+                let Some(this) = Format::of(entry.path()) else { continue };
                 if entry.file_type().is_dir() {
                     walk.skip_current_dir();
                 }
-                found.push(entry.into_path());
+                if this == format && (format != Format::Lv2 || lv2::has_plugin(entry.path())) {
+                    found.push(entry.into_path());
+                }
             }
-            Ok(_) => {}
             Err(e) => {
                 let path = e.path().unwrap_or(root).display().to_string();
                 warnings.push(format!("Couldn't look inside {path}."));
@@ -46,6 +46,16 @@ fn find(root: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+/// How many plugins there are, without reading them.
+pub fn count(folders: &[PluginFolder]) -> usize {
+    let mut ignored = Vec::new();
+    folders
+        .iter()
+        .flat_map(|f| [(f.path.clone(), f.format), (disabled_root(&f.path), f.format)])
+        .map(|(dir, format)| find(&dir, format, &mut ignored).len())
+        .sum()
 }
 
 /// Many installers use a folder named after the maker, such as `VST3/Acme`. That only counts
@@ -83,11 +93,13 @@ pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
     let mut jobs = Vec::new();
     for folder in folders {
         for (dir, enabled) in [(folder.path.clone(), true), (disabled_root(&folder.path), false)] {
-            for path in find(&dir, &mut result.warnings) {
+            for path in find(&dir, folder.format, &mut result.warnings) {
                 jobs.push((path, folder, enabled));
             }
         }
-        if folder.kind != FolderKind::PerUser {
+        // Two formats can share a folder, which only needs checking once.
+        let first = folders.iter().find(|f| f.path == folder.path) == Some(folder);
+        if first && folder.kind != FolderKind::PerUser {
             result.folder_issues.extend(perms::check_folder(&folder.path));
         }
     }
@@ -100,6 +112,7 @@ pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
             let perm = perms::check_plugin(&path, &folder.path, folder.kind);
             let plugin = Plugin {
                 path,
+                format: folder.format,
                 root: folder.path.clone(),
                 folder_kind: folder.kind,
                 enabled,
@@ -141,7 +154,7 @@ mod tests {
         add("Reverbs/Mine.vst3", "");
         add("Loose.vst3", "");
 
-        let folder = PluginFolder { path: root, kind: FolderKind::Shared };
+        let folder = PluginFolder { path: root, kind: FolderKind::Shared, format: Format::Vst3 };
         let mut cache = MetaCache::default();
         // Twice, because the second time comes from the cache.
         for _ in 0..2 {
@@ -151,5 +164,28 @@ mod tests {
             assert_eq!(vendor("Mine"), None);
             assert_eq!(vendor("Loose"), None);
         }
+    }
+
+    #[test]
+    fn each_format_only_finds_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Mixed");
+        // A bundle's code often has the same extension as the bundle, and must not count twice.
+        fs::create_dir_all(root.join("A.vst3/Contents/x86_64-win/A.vst3")).unwrap();
+        fs::create_dir_all(root.join("Sub/B.aaxplugin/Contents/x64")).unwrap();
+        fs::write(root.join("Sub/B.aaxplugin/Contents/x64/B.aaxplugin"), "x").unwrap();
+        fs::write(root.join("C.clap"), "x").unwrap();
+        fs::write(root.join("D.dll"), "x").unwrap();
+        fs::create_dir_all(root.join("presets.lv2")).unwrap();
+        let names = |format| {
+            let folder = PluginFolder { path: root.clone(), kind: FolderKind::Shared, format };
+            let found = scan(std::slice::from_ref(&folder), &mut MetaCache::default()).plugins;
+            assert_eq!(count(&[folder]), found.len());
+            found.iter().map(|p| p.name()).collect::<Vec<_>>()
+        };
+        assert_eq!(names(Format::Vst3), ["A"]);
+        assert_eq!(names(Format::Aax), ["B"]);
+        assert_eq!(names(Format::Clap), ["C"]);
+        assert!(names(Format::Lv2).is_empty());
     }
 }
