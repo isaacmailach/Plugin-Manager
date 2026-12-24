@@ -1,0 +1,24 @@
+[package]
+name = "plugin-manager"
+description = "Manage audio plugins: see what you have, turn plugins on and off, repair permissions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+pm-core = { path = "../core" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+futures-channel = "0.3"
+open = "5"
+rfd = "0.18"
+slint = "1.19"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

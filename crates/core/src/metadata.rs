@@ -1,0 +1,423 @@
+//! Reads plugin details from files, without ever loading a plugin.
+//!
+//! Order of trust: `moduleinfo.json`, then file details, then other information files that
+//! came with the plugin, then the digital signature, then text in the plugin file.
+//! Anything ambiguous is left blank; a blank is better than a wrong answer.
+
+use crate::manifest;
+use crate::model::{Field, Metadata, Source};
+use crate::names::{self, NameSearch};
+use crate::signature;
+use crate::store::MetaCache;
+use memchr::memmem;
+use object::{Object, ObjectSection, SectionKind};
+use pelite::FileMap;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+/// Most text of interest sits early on; this stops huge embedded samples slowing a scan.
+const MAX_TEXT_SCAN: usize = 64 * 1024 * 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CacheEntry {
+    /// Changes whenever the plugin is updated.
+    pub stamp: String,
+    pub meta: Metadata,
+}
+
+/// Returns the metadata, plus a new cache entry if the file had to be read.
+pub fn read_cached(plugin: &Path, cache: &MetaCache) -> (Metadata, Option<(String, CacheEntry)>) {
+    let key = plugin.to_string_lossy().into_owned();
+    let stamp = stamp(plugin);
+    if let Some(hit) = cache.get(&key).filter(|e| !stamp.is_empty() && e.stamp == stamp) {
+        return (hit.meta.clone(), None);
+    }
+    // A damaged file must not be able to take the whole scan down.
+    let meta = std::panic::catch_unwind(|| read(plugin)).unwrap_or_default();
+    if stamp.is_empty() {
+        return (meta, None); // unreadable now, so try again next time
+    }
+    (meta.clone(), Some((key, CacheEntry { stamp, meta })))
+}
+
+fn stamp(plugin: &Path) -> String {
+    let mut parts = Vec::new();
+    for path in [binary_of(plugin), module_info_of(plugin)].into_iter().flatten() {
+        // Being able to see a file isn't enough: a locked plugin can't be read.
+        let Ok(info) = fs::File::open(&path).and_then(|f| f.metadata()) else { return String::new() };
+        let time = info
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        parts.push(format!("{}:{}", info.len(), time));
+    }
+    parts.join("/")
+}
+
+pub fn read(plugin: &Path) -> Metadata {
+    let mut meta = Metadata::default();
+    if let Some(info) = module_info_of(plugin).and_then(|p| fs::read_to_string(p).ok()) {
+        read_module_info(&info, &mut meta);
+    }
+    if plugin.is_dir() {
+        read_plist(&plugin.join("Contents/Info.plist"), &mut meta);
+    }
+    if let Some(binary) = binary_of(plugin) {
+        let stem = plugin.file_stem().unwrap_or_default().to_string_lossy();
+        let extra = manifest::read(plugin, &stem);
+        let search = (meta.name.is_none() && names::is_technical(&stem))
+            .then(|| NameSearch::new(&stem, extra.names));
+        read_binary(&binary, &mut meta, search);
+        let fill = |field: &mut Option<Field>, text: Option<String>| {
+            if field.is_none() {
+                *field = Field::new(text.unwrap_or_default(), Source::Manifest);
+            }
+        };
+        fill(&mut meta.vendor, extra.vendor);
+        fill(&mut meta.version, extra.version);
+        if meta.vendor.is_none() {
+            meta.vendor = read_signer(&binary);
+        }
+    }
+    meta
+}
+
+fn module_info_of(plugin: &Path) -> Option<PathBuf> {
+    // The second location was used by early versions of the VST3 SDK.
+    ["Contents/Resources/moduleinfo.json", "Contents/moduleinfo.json"]
+        .iter()
+        .map(|p| plugin.join(p))
+        .find(|p| p.is_file())
+}
+
+/// The file containing the plugin's code: the file itself, or one inside the bundle.
+fn binary_of(plugin: &Path) -> Option<PathBuf> {
+    if plugin.is_file() {
+        return Some(plugin.to_path_buf());
+    }
+    let mut dirs: Vec<&str> = vec![
+        "x86_64-win", "arm64ec-win", "arm64x-win", "arm64-win", "x86-win", "MacOS",
+        "x86_64-linux", "aarch64-linux",
+    ];
+    let native = match std::env::consts::OS {
+        "macos" => "MacOS",
+        "linux" => "-linux",
+        _ => "-win",
+    };
+    dirs.sort_by_key(|d| !d.ends_with(native));
+    dirs.iter().find_map(|dir| {
+        let mut files: Vec<PathBuf> = fs::read_dir(plugin.join("Contents").join(dir))
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .filter(|p| {
+                let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+                *dir == "MacOS" || ext == "vst3" || ext == "so"
+            })
+            .collect();
+        files.sort();
+        files.into_iter().next()
+    })
+}
+
+fn read_module_info(text: &str, meta: &mut Metadata) {
+    // The format allows trailing commas, which strict JSON doesn't.
+    let Ok(json) = json5::from_str::<serde_json::Value>(text.trim_start_matches('\u{feff}')) else {
+        return;
+    };
+    let get = |v: &serde_json::Value, key: &str| {
+        Field::new(v.get(key).and_then(|x| x.as_str()).unwrap_or_default(), Source::ModuleInfo)
+    };
+    let empty = Vec::new();
+    let effects: Vec<&serde_json::Value> = json
+        .get("Classes")
+        .and_then(|c| c.as_array())
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|c| c.get("Category").and_then(|x| x.as_str()) == Some("Audio Module Class"))
+        .collect();
+
+    let factory_vendor = json.get("Factory Info").and_then(|f| get(f, "Vendor"));
+    let first = effects.first().copied();
+    meta.vendor = first.and_then(|c| get(c, "Vendor")).or(factory_vendor);
+    meta.version = first.and_then(|c| get(c, "Version")).or_else(|| get(&json, "Version"));
+    meta.sdk_version = first
+        .and_then(|c| get(c, "SDKVersion"))
+        .map(|f| Field { value: f.value.trim_start_matches("VST ").to_string(), ..f });
+
+    if effects.len() > 1 {
+        meta.contains = effects
+            .iter()
+            .filter_map(|c| c.get("Name").and_then(|n| n.as_str()).map(str::to_string))
+            .collect();
+        meta.name = get(&json, "Name");
+        return; // one category can't describe several plugins
+    }
+    meta.name = first.and_then(|c| get(c, "Name")).or_else(|| get(&json, "Name"));
+    if let Some(cats) = first.and_then(|c| c.get("Sub Categories")).and_then(|c| c.as_array()) {
+        let joined = cats.iter().filter_map(|c| c.as_str()).collect::<Vec<_>>().join("|");
+        meta.category = Field::new(joined, Source::ModuleInfo);
+    }
+}
+
+fn read_plist(path: &Path, meta: &mut Metadata) {
+    let Ok(plist::Value::Dictionary(dict)) = plist::Value::from_file(path) else { return };
+    let get = |key: &str| {
+        Field::new(dict.get(key).and_then(|v| v.as_string()).unwrap_or_default(), Source::FileDetails)
+    };
+    if meta.version.is_none() {
+        meta.version = get("CFBundleShortVersionString").or_else(|| get("CFBundleVersion"));
+    }
+}
+
+fn read_binary(path: &Path, meta: &mut Metadata, mut name: Option<NameSearch>) {
+    let Ok(map) = FileMap::open(path) else { return };
+    let bytes: &[u8] = map.as_ref();
+    read_windows_details(bytes, meta, &mut name);
+
+    if name.is_none() && meta.sdk_version.is_some() && (meta.category.is_some() || !meta.contains.is_empty()) {
+        return;
+    }
+    let mut versions = BTreeSet::new();
+    let mut categories = BTreeSet::new();
+    for chunk in text_sections(bytes) {
+        find_sdk_versions(chunk, &mut versions);
+        find_categories(chunk, &mut categories);
+        if let Some(name) = &mut name {
+            name.search(chunk);
+        }
+    }
+    if let Some(found) = name.and_then(NameSearch::finish) {
+        meta.name = Field::new(found, Source::FileText);
+    }
+    // More than one candidate means we can't tell which is the plugin's own.
+    let only = |set: BTreeSet<String>| {
+        (set.len() == 1).then(|| set.into_iter().next().unwrap_or_default())
+    };
+    if meta.sdk_version.is_none() {
+        meta.sdk_version = only(versions).and_then(|v| Field::new(v, Source::FileText));
+    }
+    if meta.category.is_none() && meta.contains.is_empty() {
+        meta.category = only(categories).and_then(|v| Field::new(v, Source::FileText));
+    }
+}
+
+fn read_windows_details(bytes: &[u8], meta: &mut Metadata, name: &mut Option<NameSearch>) {
+    let Some(info) = pelite::PeFile::from_bytes(bytes)
+        .ok()
+        .and_then(|pe| pe.resources().ok())
+        .and_then(|res| res.version_info().ok())
+    else {
+        return;
+    };
+    let clean = |s: String| s.trim_matches(|c: char| c == '\0' || c == '"' || c.is_whitespace()).to_string();
+    let all = info.file_info().strings;
+    let get = |key: &str| {
+        let listed = info.translation().iter().filter_map(|lang| info.value(*lang, key));
+        // Some plugins list one language but store their details under another.
+        let mut others: Vec<String> = all.values().filter_map(|t| t.get(key).cloned()).collect();
+        others.sort();
+        listed.chain(others).map(clean).find(|v| !v.is_empty())
+    };
+    if let Some(name) = name {
+        for key in ["ProductName", "FileDescription", "InternalName"] {
+            if let Some(text) = get(key) {
+                name.offer(&text);
+            }
+        }
+    }
+    if meta.vendor.is_none() {
+        meta.vendor = get("CompanyName").and_then(|v| Field::new(v, Source::FileDetails));
+    }
+    if meta.version.is_none() {
+        meta.version = get("ProductVersion")
+            .or_else(|| get("FileVersion"))
+            // Some compilers write "1, 2, 0, 3" or "1,2,0,3".
+            .and_then(|v| Field::new(v.replace(", ", ".").replace(',', "."), Source::FileDetails));
+    }
+}
+
+fn read_signer(path: &Path) -> Option<Field> {
+    let map = FileMap::open(path).ok()?;
+    let pe = pelite::PeFile::from_bytes(map.as_ref()).ok()?;
+    let name = signature::signer(pe.security().ok()?.certificate_data())?;
+    Field::new(name, Source::Signature)
+}
+
+fn text_sections(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut out: Vec<&[u8]> = Vec::new();
+    let mut left = MAX_TEXT_SCAN;
+    if let Ok(file) = object::File::parse(bytes) {
+        for section in file.sections() {
+            let wanted = matches!(
+                section.kind(),
+                SectionKind::ReadOnlyData | SectionKind::ReadOnlyString | SectionKind::ReadOnlyDataWithRel
+            );
+            if let (true, Ok(data)) = (wanted && left > 0, section.data()) {
+                let data = &data[..data.len().min(left)];
+                left -= data.len();
+                out.push(data);
+            }
+        }
+    }
+    if out.is_empty() {
+        // For example a Mac file holding both Intel and Apple Silicon code.
+        out.push(&bytes[..bytes.len().min(MAX_TEXT_SCAN)]);
+    }
+    out
+}
+
+/// Text between two zero bytes that starts at `at`, if it is short and plain.
+fn whole_string(data: &[u8], at: usize) -> Option<&str> {
+    if at > 0 && data[at - 1] != 0 {
+        return None;
+    }
+    let rest = &data[at..data.len().min(at + 128)];
+    let end = memchr::memchr(0, rest)?;
+    std::str::from_utf8(&rest[..end]).ok()
+}
+
+/// Plugins carry the SDK version they were built with as text, such as `VST 3.7.9`.
+fn find_sdk_versions(data: &[u8], out: &mut BTreeSet<String>) {
+    for at in memmem::find_iter(data, b"VST 3.") {
+        if let Some(version) = whole_string(data, at).map(|s| &s[4..])
+            && version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            out.insert(version.to_string());
+        }
+    }
+}
+
+const KNOWN_CATEGORIES: [&str; 38] = [
+    "Fx", "Instrument", "Analyzer", "Delay", "Distortion", "Drum", "Dynamics", "EQ", "External",
+    "Filter", "Generator", "Guitar", "Bass", "Mastering", "Microphone", "Modulation", "Network",
+    "Piano", "Pitch Shift", "Restoration", "Reverb", "Sampler", "Spatial", "Surround", "Synth",
+    "Tools", "Up-Downmix", "Vocals", "Mono", "Stereo", "Ambisonics", "OnlyRT",
+    "OnlyOfflineProcess", "NoOfflineProcess", "OnlyARA", "Channel Strip", "Tuning", "Organ",
+];
+
+fn find_categories(data: &[u8], out: &mut BTreeSet<String>) {
+    for prefix in [&b"Fx|"[..], b"Instrument|"] {
+        for at in memmem::find_iter(data, prefix) {
+            if let Some(text) = whole_string(data, at)
+                && text.split('|').all(|p| KNOWN_CATEGORIES.contains(&p))
+            {
+                out.insert(text.to_string());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INFO: &str = r#"{
+      "Name": "Comp", "Version": "1.4.0",
+      "Factory Info": { "Vendor": "Acme Audio", "URL": "https://acme.example", },
+      "Classes": [
+        { "CID": "A", "Category": "Audio Module Class", "Name": "Acme Comp", "Vendor": "",
+          "Version": "1.4.2", "SDKVersion": "VST 3.7.8", "Sub Categories": ["Fx", "Dynamics",], },
+        { "CID": "B", "Category": "Component Controller Class", "Name": "Controller" },
+      ],
+    }"#;
+
+    #[test]
+    fn module_info_with_trailing_commas() {
+        let mut m = Metadata::default();
+        read_module_info(INFO, &mut m);
+        assert_eq!(m.name.unwrap().value, "Acme Comp");
+        assert_eq!(m.vendor.unwrap().value, "Acme Audio");
+        assert_eq!(m.version.unwrap().value, "1.4.2");
+        assert_eq!(m.sdk_version.unwrap().value, "3.7.8");
+        assert_eq!(m.category.unwrap().value, "Fx|Dynamics");
+        assert!(m.contains.is_empty());
+    }
+
+    #[test]
+    fn several_plugins_in_one_file_get_no_single_category() {
+        let two = INFO.replace("Component Controller Class", "Audio Module Class");
+        let mut m = Metadata::default();
+        read_module_info(&two, &mut m);
+        assert_eq!(m.contains, ["Acme Comp", "Controller"]);
+        assert!(m.category.is_none());
+    }
+
+    #[test]
+    fn text_search_only_accepts_whole_known_strings() {
+        let data = b"\0VST 3.6.14\0xVST 3.7.1\0VST 3.x\0Fx|Dynamics\0Fx|Nonsense\0some Fx|EQ\0";
+        let (mut v, mut c) = (BTreeSet::new(), BTreeSet::new());
+        find_sdk_versions(data, &mut v);
+        find_categories(data, &mut c);
+        assert_eq!(v.into_iter().collect::<Vec<_>>(), ["3.6.14"]);
+        assert_eq!(c.into_iter().collect::<Vec<_>>(), ["Fx|Dynamics"]);
+    }
+
+    #[test]
+    fn ambiguous_text_is_left_blank() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.vst3");
+        fs::write(&file, b"\0VST 3.6.14\0Fx|EQ\0Fx|Reverb\0").unwrap();
+        let m = read(&file);
+        assert_eq!(m.sdk_version.unwrap().value, "3.6.14");
+        assert!(m.category.is_none());
+    }
+
+    #[test]
+    fn technical_file_names_become_real_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("maker_xy3a.vst3");
+        fs::write(&file, b"\0XY-3A\0").unwrap();
+        assert_eq!(read(&file).name, Field::new("XY-3A", Source::FileText));
+        fs::write(&file, b"\0nothing useful\0").unwrap();
+        assert_eq!(read(&file).name, None); // so the file name is shown unchanged
+    }
+
+    #[test]
+    fn information_file_fills_the_gaps() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = dir.path().join("maker_opto.vst3");
+        let (code, res) = (plugin.join("Contents/x86_64-win"), plugin.join("Contents/Resources"));
+        fs::create_dir_all(&code).unwrap();
+        fs::create_dir_all(&res).unwrap();
+        let json = r#"{"id":"maker_opto","short_name":"Mk Opto","bundle_name":"Maker Opto Plus",
+            "name":"Opto Plus","author":"Maker Audio"}"#;
+        fs::write(res.join("info.json"), json).unwrap();
+        let binary = code.join("maker_opto.vst3");
+
+        // Of several names, the one the plugin's own code uses wins.
+        fs::write(&binary, b"\0Maker Opto Plus\0Fx|Dynamics\0").unwrap();
+        let m = read(&plugin);
+        assert_eq!(m.name.unwrap().value, "Maker Opto Plus");
+        assert_eq!(m.vendor, Field::new("Maker Audio", Source::Manifest));
+        assert_eq!(m.category.unwrap().value, "Fx|Dynamics");
+
+        // If it uses none of them, the app shows the file name.
+        fs::write(&binary, b"nothing useful").unwrap();
+        assert_eq!(read(&plugin).name, None);
+    }
+
+    /// Uses a signed program that comes with Windows.
+    #[cfg(windows)]
+    #[test]
+    fn signer_of_a_real_program() {
+        let explorer = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("explorer.exe");
+        assert_eq!(read_signer(&explorer), Field::new("Microsoft Windows", Source::Signature));
+        assert!(read(&explorer).vendor.unwrap().value.contains("Microsoft"));
+    }
+
+    #[test]
+    fn junk_files_are_harmless() {
+        let dir = tempfile::tempdir().unwrap();
+        for (i, junk) in [&b""[..], b"MZ", b"MZ\0\0\0\0\0\0garbage", &[0xff; 4096]].iter().enumerate() {
+            let file = dir.path().join(format!("{i}.vst3"));
+            fs::write(&file, junk).unwrap();
+            assert!(read_cached(&file, &MetaCache::default()).0.vendor.is_none());
+        }
+    }
+}

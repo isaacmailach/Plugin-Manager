@@ -1,0 +1,63 @@
+name: Build
+
+# Windows only for now, to save GitHub Actions minutes. The code still works on Mac and
+# Linux; add those back as a matrix when the app is ready for them.
+on:
+  push:
+    branches: [main, rebuild]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-release-${{ hashFiles('Cargo.lock') }}
+          restore-keys: Windows-
+      # Tests use the same build as the download, so everything is compiled only once.
+      - name: Test
+        run: cargo test --workspace --release --locked
+      - name: Build
+        run: cargo build --release --locked
+      - name: Open the app with a locked plugin installed
+        shell: pwsh
+        run: |
+          $plugin = "$env:CommonProgramFiles\VST3\uaudio_example.vst3"
+          New-Item -ItemType Directory -Force "$plugin\Contents\x86_64-win" | Out-Null
+          Copy-Item target\release\plugin-manager.exe "$plugin\Contents\x86_64-win\uaudio_example.vst3"
+          icacls $plugin /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "${env:USERNAME}:(OI)(CI)F"
+          $app = Start-Process target\release\plugin-manager.exe -PassThru
+          Start-Sleep 12
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+          $image.Save("$pwd\screenshot.png")
+          if ($app.HasExited) { throw "The app closed by itself (code $($app.ExitCode))" }
+          $app.Kill()
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Windows-screenshot
+          path: screenshot.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Plugin-Manager-Windows
+          path: target/release/plugin-manager.exe
+          if-no-files-found: error

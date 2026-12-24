@@ -1,0 +1,233 @@
+//! The only things this app ever does to your files, and how to reverse each one.
+
+use crate::folders::disabled_root;
+use crate::perms::{self, AclBackup};
+use crate::scan::is_vst3;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Op {
+    /// Enable or disable: move between a folder and its disabled twin.
+    Move { root: PathBuf, from: PathBuf, to: PathBuf },
+    RepairPlugin { root: PathBuf, path: PathBuf },
+    RepairFolder { root: PathBuf },
+    RestorePermissions { root: PathBuf, backups: Vec<AclBackup> },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ErrorKind {
+    AccessDenied,
+    InUse,
+    AlreadyExists,
+    NotFound,
+    /// The user said no to the administrator prompt.
+    Cancelled,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpError {
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+impl OpError {
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        OpError { kind, message: message.into() }
+    }
+
+    pub fn from_io(e: std::io::Error, path: &Path) -> Self {
+        // 32 and 33 are Windows' "another program has this open".
+        if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) {
+            return Self::new(ErrorKind::InUse, "It's in use. Close your DAW and try again.");
+        }
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => Self::new(
+                ErrorKind::AccessDenied,
+                "Access was denied. If a DAW is open, close it and try again.",
+            ),
+            std::io::ErrorKind::NotFound => {
+                Self::new(ErrorKind::NotFound, "It's no longer there. Rescan to refresh the list.")
+            }
+            _ => Self::new(ErrorKind::Other, format!("{}: {e}", path.display())),
+        }
+    }
+}
+
+/// On success, the operation that would reverse it.
+pub type OpResult = Result<Op, OpError>;
+
+/// Moving a plugin to the other side: disabled if it's enabled, and the reverse.
+pub fn toggle(path: &Path, root: &Path, enabled: bool) -> Option<Op> {
+    let off = disabled_root(root);
+    let (from, to) = if enabled { (root, &*off) } else { (&*off, root) };
+    let inside = path.strip_prefix(from).ok()?;
+    Some(Op::Move { root: root.into(), from: path.into(), to: to.join(inside) })
+}
+
+impl Op {
+    /// Permission repairs go straight to the administrator step. Starting without it could
+    /// remove the user's own access halfway through.
+    pub fn always_needs_admin(&self) -> bool {
+        cfg!(windows) && !matches!(self, Op::Move { .. })
+    }
+
+    /// Refuses anything outside the plugin folder it claims to be about. This matters
+    /// because operations may run as administrator.
+    fn validate(&self) -> Result<(), OpError> {
+        let bad = || OpError::new(ErrorKind::Other, "That isn't a plugin in a known folder.");
+        let clean = |p: &Path| {
+            p.is_absolute() && !p.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+        };
+        let within = |root: &Path, path: &Path| {
+            let off = disabled_root(root);
+            let base = if path.starts_with(&off) { &*off } else { root };
+            clean(path)
+                && path.starts_with(base)
+                && path != base
+                && !passes_through_link(base, path)
+        };
+        let ok = match self {
+            Op::Move { root, from, to } => {
+                clean(root) && is_vst3(from) && is_vst3(to) && within(root, from) && within(root, to)
+            }
+            Op::RepairPlugin { root, path } => clean(root) && is_vst3(path) && within(root, path),
+            Op::RepairFolder { root } => clean(root) && root.file_name().is_some(),
+            Op::RestorePermissions { root, backups } => {
+                clean(root) && backups.iter().all(|b| b.path == *root || within(root, &b.path))
+            }
+        };
+        if ok { Ok(()) } else { Err(bad()) }
+    }
+
+    pub fn execute(&self) -> OpResult {
+        self.validate()?;
+        match self {
+            Op::Move { root, from, to } => {
+                move_plugin(root, from, to)?;
+                Ok(Op::Move { root: root.clone(), from: to.clone(), to: from.clone() })
+            }
+            Op::RepairPlugin { root, path } => perms::repair_plugin(path)
+                .map(|backups| Op::RestorePermissions { root: root.clone(), backups }),
+            Op::RepairFolder { root } => perms::repair_folder(root)
+                .map(|backups| Op::RestorePermissions { root: root.clone(), backups }),
+            Op::RestorePermissions { root, backups } => {
+                perms::restore(backups)?;
+                // Reversing an undo is just repairing again.
+                Ok(match backups.first() {
+                    Some(b) if b.path != *root => {
+                        Op::RepairPlugin { root: root.clone(), path: b.path.clone() }
+                    }
+                    _ => Op::RepairFolder { root: root.clone() },
+                })
+            }
+        }
+    }
+}
+
+/// True if a folder between `base` and `path` is a link leading somewhere else.
+fn passes_through_link(base: &Path, path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .take_while(|p| *p != base)
+        .any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+}
+
+fn move_plugin(root: &Path, from: &Path, to: &Path) -> Result<(), OpError> {
+    fs::symlink_metadata(from).map_err(|e| OpError::from_io(e, from))?;
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(OpError::new(
+            ErrorKind::AlreadyExists,
+            format!("There's already a copy at {}. Remove one of them first.", to.display()),
+        ));
+    }
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent).map_err(|e| OpError::from_io(e, parent))?;
+    }
+    let moved = fs::rename(from, to).map_err(|e| OpError::from_io(e, from));
+
+    // Tidy up empty folders on the disabled side only. `remove_dir` refuses if not empty.
+    let off = disabled_root(root);
+    for path in [from, to] {
+        for dir in path.ancestors().skip(1).take_while(|d| d.starts_with(&off)) {
+            if fs::remove_dir(dir).is_err() {
+                break;
+            }
+        }
+    }
+    moved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("VST3");
+        let plugin = root.join("Acme").join("Comp.vst3");
+        fs::create_dir_all(plugin.join("Contents")).unwrap();
+        (tmp, root, plugin)
+    }
+
+    #[test]
+    fn disable_then_undo_leaves_no_trace() {
+        let (_tmp, root, plugin) = setup();
+        let undo = toggle(&plugin, &root, true).unwrap().execute().unwrap();
+        let off = disabled_root(&root).join("Acme").join("Comp.vst3");
+        assert!(off.join("Contents").is_dir() && !plugin.exists());
+        undo.execute().unwrap();
+        assert!(plugin.join("Contents").is_dir());
+        assert!(!disabled_root(&root).exists());
+    }
+
+    #[test]
+    fn never_overwrites_a_newer_copy() {
+        let (_tmp, root, plugin) = setup();
+        toggle(&plugin, &root, true).unwrap().execute().unwrap();
+        fs::create_dir_all(&plugin).unwrap(); // reinstalled while disabled
+        let off = disabled_root(&root).join("Acme").join("Comp.vst3");
+        let err = toggle(&off, &root, false).unwrap().execute().unwrap_err();
+        assert_eq!(err.kind, ErrorKind::AlreadyExists);
+        assert!(off.exists() && plugin.exists());
+    }
+
+    #[test]
+    fn missing_plugin_is_reported() {
+        let (_tmp, root, _) = setup();
+        let err = toggle(&root.join("Gone.vst3"), &root, true).unwrap().execute().unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NotFound);
+        assert!(!disabled_root(&root).exists());
+    }
+
+    #[test]
+    fn refuses_paths_outside_the_folder() {
+        let (tmp, root, plugin) = setup();
+        let outside = tmp.path().join("Other.vst3");
+        fs::write(&outside, "x").unwrap();
+        for (from, to) in [
+            (outside.clone(), root.join("a.vst3")),
+            (plugin.clone(), outside.clone()),
+            (plugin.clone(), root.join("..").join("b.vst3")),
+            (plugin.clone(), root.join("Comp.txt")),
+        ] {
+            let op = Op::Move { root: root.clone(), from, to };
+            assert!(op.execute().is_err(), "{op:?}");
+        }
+        assert!(plugin.exists() && outside.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_go_through_links() {
+        let (tmp, root, _) = setup();
+        let elsewhere = tmp.path().join("elsewhere");
+        fs::create_dir_all(elsewhere.join("X.vst3")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, root.join("link")).unwrap();
+        let op = toggle(&root.join("link").join("X.vst3"), &root, true).unwrap();
+        assert!(op.execute().is_err());
+        assert!(elsewhere.join("X.vst3").exists());
+    }
+}

@@ -1,0 +1,242 @@
+import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { Theme, Label, Paragraph, Title, Icon, Btn, Chip, Card, Toggle } from "theme.slint";
+import { Api, RepairRow } from "types.slint";
+
+component Page inherits ScrollView {
+    in property <string> title;
+    in property <string> intro;
+    horizontal-scrollbar-policy: always-off;
+    VerticalLayout {
+        alignment: start;
+        padding: 24px;
+        spacing: 20px;
+        VerticalLayout {
+            spacing: 4px;
+            Title { text: root.title; }
+            if root.intro != "": Paragraph { text: root.intro; }
+        }
+        @children
+    }
+}
+
+component Section inherits Text {
+    color: Theme.text;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+component RepairGroup inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <[RepairRow]> items;
+    in property <string> one;
+    in property <string> all;
+    in property <bool> primary;
+    callback run-all();
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Section { text: root.title; }
+            if root.note != "": Paragraph { text: root.note; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Btn {
+                text: root.all;
+                primary: root.primary;
+                enabled: root.items.length > 0;
+                clicked => { root.run-all(); }
+            }
+        }
+    }
+    if root.items.length > 0: Card {
+        VerticalLayout {
+            for item[i] in root.items: VerticalLayout {
+                if i > 0: Divider { }
+                HorizontalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Label { text: item.name; font-weight: 500; }
+                        if item.detail != "": Paragraph { text: item.detail; font-size: 12px; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn { text: root.one; clicked => { Api.repair(item.path); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PermissionsPage inherits Page {
+    title: "Permissions";
+    intro: "Finds plugins that only work for one Windows account, or only when your DAW runs as administrator.";
+
+    if !Api.permissions-supported: Paragraph {
+        text: "Permission checks are only needed on Windows, so there's nothing to do here.";
+    }
+
+    for issue in Api.issues: Card {
+        HorizontalLayout {
+            padding: 16px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: start;
+                Icon { source: @image-url("../assets/warning.svg"); colorize: Theme.notice; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Label { text: "Your plugin folder's permissions need attention"; font-weight: 600; }
+                Paragraph { text: issue.path; font-size: 12px; }
+                Paragraph { text: issue.summary; }
+            }
+            if issue.fixable: VerticalLayout {
+                alignment: center;
+                Btn { text: "Fix folder"; clicked => { Api.fix-folder(issue.path); } }
+            }
+        }
+    }
+
+    if Api.permissions-supported: RepairGroup {
+        title: Api.locked-plugins.length == 0 ? "No locked plugins"
+            : Api.locked-plugins.length == 1 ? "1 locked plugin"
+            : Api.locked-plugins.length + " locked plugins";
+        note: Api.locked-plugins.length == 0 ? "Every plugin works for every account on this PC." : "";
+        items: Api.locked-plugins;
+        one: "Repair";
+        all: "Repair all";
+        primary: true;
+        run-all => { Api.repair-all(true); }
+    }
+
+    if Api.custom-plugins.length > 0: RepairGroup {
+        title: Api.custom-plugins.length == 1 ? "1 plugin with its own permissions"
+            : Api.custom-plugins.length + " plugins with their own permissions";
+        note: "These work for every account, so resetting them is optional. It makes them follow your VST3 folder's permissions.";
+        items: Api.custom-plugins;
+        one: "Reset";
+        all: "Reset all";
+        run-all => { Api.repair-all(false); }
+    }
+}
+
+export component HistoryPage inherits Page {
+    title: "History";
+    intro: "Every change this app has made. Undo works backwards from the latest one.";
+    if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
+    if Api.history.length > 0: Card {
+        VerticalLayout {
+            for item[i] in Api.history: VerticalLayout {
+                if i > 0: Divider { }
+                HorizontalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+                    min-height: 60px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Label { text: item.label; font-weight: 500; color: item.undone ? Theme.muted : Theme.text; }
+                        Label { text: item.when + (item.undone ? " · undone" : ""); font-size: 12px; color: Theme.muted; }
+                    }
+                    if item.can-undo: VerticalLayout {
+                        alignment: center;
+                        Btn { text: "Undo"; clicked => { Api.undo(item.index); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Page {
+    title: "Settings";
+    VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Section { text: "Plugin folders"; }
+                Paragraph { text: "Disabled plugins move to a matching folder ending in _DISABLED, right beside the original."; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    text: "Add folder";
+                    icon: @image-url("../assets/folder.svg");
+                    clicked => { Api.add-folder(); }
+                }
+            }
+        }
+        Card {
+            VerticalLayout {
+                for item[i] in Api.folders: VerticalLayout {
+                    if i > 0: Divider { }
+                    HorizontalLayout {
+                        padding: 14px;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 14px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: item.path; color: Theme.text; font-size: 13px; wrap: char-wrap; }
+                            Label { text: item.note; font-size: 12px; color: Theme.muted; }
+                        }
+                        if item.removable: VerticalLayout {
+                            alignment: center;
+                            Btn { text: "Remove"; clicked => { Api.remove-folder(item.path); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if Api.permissions-supported: HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Section { text: "Include 32-bit plugins"; }
+            Paragraph { text: "Also scans the 32-bit VST3 folder. Most current DAWs, including Cubase, can't use these plugins."; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                on: Api.include-32bit;
+                label: "Include 32-bit plugins";
+                toggled => { Api.set-include-32bit(!self.on); }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 8px;
+        Section { text: "About"; }
+        Paragraph { text: "Plugin Manager " + Api.version + ". It reads plugin files but never loads them, so it won't trigger iLok or other licence pop-ups."; }
+        HorizontalLayout {
+            alignment: start;
+            AboutSlint { width: 160px; height: 100px; }
+        }
+    }
+}

@@ -1,0 +1,140 @@
+export struct PluginRow {
+    path: string,
+    name: string,
+    file: string,
+    vendor: string,
+    category: string,
+    version: string,
+    vst: string,
+    enabled: bool,      // what it will be once changes are applied
+    changed: bool,      // waiting to be applied
+    locked: bool,
+    bits32: bool,
+    selected: bool,
+}
+
+export struct VendorRow {
+    label: string,
+    name: string,
+    kind: int,          // 0 for all, 1 for plugins without one, 2 for a manufacturer
+    count: int,
+    active: bool,
+}
+
+// Shown when several plugins are selected.
+export struct Group {
+    count: int,
+    names: string,
+    can-enable: bool,
+    can-disable: bool,
+    locked: int,
+}
+
+export struct InfoLine {
+    label: string,
+    value: string,
+    source: string,
+}
+
+export struct Details {
+    path: string,
+    name: string,
+    subtitle: string,
+    lines: [InfoLine],
+    contains: string,
+    problem: string,    // blank when permissions are fine
+    edit-name: string,
+    edit-vendor: string,
+    edit-category: string,
+    edit-vst: string,
+}
+
+export struct RepairRow {
+    path: string,
+    name: string,
+    detail: string,
+}
+
+export struct IssueRow {
+    path: string,
+    summary: string,
+    fixable: bool,
+}
+
+export struct HistoryRow {
+    index: int,
+    label: string,
+    when: string,
+    can-undo: bool,
+    undone: bool,
+}
+
+export struct FolderRow {
+    path: string,
+    note: string,
+    removable: bool,
+}
+
+export struct Ask {
+    title: string,
+    body: string,
+    items: string,
+    action: string,
+}
+
+export global Api {
+    in property <[PluginRow]> plugins;
+    in property <string> summary;
+    in property <string> version;
+    in property <[VendorRow]> vendors;
+    in property <string> vendor-label;
+    in property <int> pending;
+    in property <string> pending-text;
+    in property <int> sort-column: 1;
+    in property <bool> sort-down;
+    in property <bool> nothing-installed;
+
+    in property <Group> group;          // its count is how many plugins are selected
+    in property <Details> details;
+
+    in property <bool> permissions-supported; // true on Windows
+    in property <bool> include-32bit;
+    in property <int> attention;
+    in property <[IssueRow]> issues;
+    in property <[RepairRow]> locked-plugins;
+    in property <[RepairRow]> custom-plugins;
+
+    in property <[HistoryRow]> history;
+    in property <[FolderRow]> folders;
+
+    in property <string> busy;
+    in-out property <string> message;
+    in-out property <bool> message-bad;
+    in property <bool> asking;
+    in property <Ask> ask;
+
+    callback quit();
+    callback rescan();
+    callback filter(string, int);
+    callback search-vendors(string);
+    callback pick-vendor(int, string);
+    callback sort(int);
+    callback select(string, bool, bool); // with Ctrl, with Shift
+    callback select-all();
+    callback set-selected(bool);
+    callback repair-selected();
+    callback close-details();
+    callback toggle(string);
+    callback apply();
+    callback discard();
+    callback show-in-folder(string);
+    callback save-edit(string, string, string, string, string);
+    callback repair(string);
+    callback repair-all(bool); // true for locked plugins, false for ones with their own permissions
+    callback fix-folder(string);
+    callback undo(int);
+    callback set-include-32bit(bool);
+    callback add-folder();
+    callback remove-folder(string);
+    callback answer(bool);
+}
