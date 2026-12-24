@@ -1,7 +1,8 @@
-import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Label, Paragraph, Title, Icon, Btn, IconBtn, Toggle, Chip, Field, Card } from "theme.slint";
 import { Api, PluginRow } from "types.slint";
 import { VendorPicker } from "vendors.slint";
+import { Dropdown } from "status.slint";
 
 component HeaderCell inherits Rectangle {
     in property <string> text;
@@ -330,7 +331,8 @@ export component PluginsPage inherits Rectangle {
                         placeholder: "Search plugins";
                         edited(t) => { Api.filter(t, status.current-index); }
                     }
-                    status := ComboBox {
+                    status := Dropdown {
+                        label: "Show";
                         width: 150px;
                         height: 32px;
                         model: ["All plugins", "Enabled", "Disabled", "Locked", "Changed"];

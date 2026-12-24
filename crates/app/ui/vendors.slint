@@ -9,7 +9,7 @@ export component VendorPicker inherits Rectangle {
     border-radius: 6px;
     background: Theme.raised;
     border-width: 1px;
-    border-color: focus.has-focus ? Theme.text : Theme.line;
+    border-color: focus.has-focus ? Theme.accent-text : Theme.line;
     accessible-role: combobox;
     accessible-label: "Manufacturer";
     accessible-value: Api.vendor-label;
@@ -63,7 +63,7 @@ export component VendorPicker inherits Rectangle {
         close-policy: PopupClosePolicy.close-on-click-outside;
 
         Rectangle {
-            background: Theme.dark ? #2a2e33 : #ffffff;
+            background: Theme.popup;
             border-radius: 8px;
             border-width: 1px;
             border-color: Theme.line;
@@ -127,7 +127,7 @@ export component VendorPicker inherits Rectangle {
                                         horizontal-stretch: 1;
                                         text: item.label;
                                         font-weight: item.active ? 600 : 400;
-                                        color: item.active ? Theme.accent : Theme.text;
+                                        color: item.active ? Theme.accent-text : Theme.text;
                                     }
                                     Label { text: item.count; color: Theme.muted; font-size: 12px; }
                                 }

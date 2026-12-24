@@ -1,4 +1,4 @@
-import { Spinner, ScrollView, Palette } from "std-widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme, Label, Paragraph, Icon, Btn, IconBtn, Chip } from "theme.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
@@ -28,7 +28,7 @@ component NavItem inherits Rectangle {
         spacing: 10px;
         VerticalLayout {
             alignment: center;
-            Icon { source: root.icon; colorize: root.active ? Theme.accent : Theme.muted; }
+            Icon { source: root.icon; colorize: root.active ? Theme.accent-text : Theme.muted; }
         }
         Label { horizontal-stretch: 1; text: root.text; font-weight: root.active ? 600 : 400; }
         if root.badge > 0: VerticalLayout {
@@ -161,7 +161,7 @@ export component App inherits Window {
             dialog := Rectangle {
                 width: 460px;
                 height: min(content.preferred-height, root.height - 48px);
-                background: Theme.dark ? #2a2e33 : #ffffff;
+                background: Theme.popup;
                 border-radius: 12px;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -216,7 +216,7 @@ export component App inherits Window {
             Rectangle {
                 width: 300px;
                 height: 72px;
-                background: Theme.dark ? #2a2e33 : #ffffff;
+                background: Theme.popup;
                 border-radius: 12px;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -225,7 +225,13 @@ export component App inherits Window {
                     spacing: 14px;
                     VerticalLayout {
                         alignment: center;
-                        Spinner { indeterminate: true; width: 24px; height: 24px; }
+                        Icon {
+                        source: @image-url("../assets/spinner.svg");
+                        width: 24px;
+                        height: 24px;
+                        colorize: Theme.accent-text;
+                        transform-rotation: mod(animation-tick(), 1s) / 1s * 360deg;
+                    }
                     }
                     Label { horizontal-stretch: 1; text: Api.busy; }
                 }
