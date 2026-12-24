@@ -4,6 +4,7 @@ description = "Manage audio plugins: see what you have, turn plugins on and off,
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]

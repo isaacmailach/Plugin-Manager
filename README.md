@@ -75,3 +75,8 @@ Settings, edits, undo history and saved permissions are in `%LOCALAPPDATA%\Plugi
 ## Next
 
 - Update checks, if enough makers turn out to publish version numbers the app can read
+
+## License
+
+[MIT](LICENSE). The open source projects it's built with are listed in
+[third-party-licenses.html](packaging/third-party-licenses.html). The interface uses [Slint](https://slint.dev).

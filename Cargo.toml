@@ -6,6 +6,7 @@ members = ["crates/core", "crates/app"]
 version = "0.3.1"
 edition = "2024"
 rust-version = "1.95"
+license = "MIT"
 publish = false
 
 [profile.release]
