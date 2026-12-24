@@ -30,7 +30,7 @@ jobs:
             ~/.cargo/git
             target
           key: windows-release-${{ hashFiles('Cargo.lock') }}
-          restore-keys: Windows-
+          restore-keys: windows-release-
       # Tests use the same build as the download, so everything is compiled only once.
       - name: Test
         run: cargo test --workspace --release --locked
