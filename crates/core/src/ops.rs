@@ -1,6 +1,6 @@
 //! The only things this app ever does to your files, and how to reverse each one.
 
-use crate::folders::disabled_root;
+use crate::folders::{disabled_root, may_remove};
 use crate::perms::{self, AclBackup};
 use crate::format::Format;
 use serde::{Deserialize, Serialize};
@@ -154,8 +154,9 @@ fn move_plugin(root: &Path, from: &Path, to: &Path) -> Result<(), OpError> {
 
     // Tidy up empty folders on the disabled side only. `remove_dir` refuses if not empty.
     let off = disabled_root(root);
+    let ours = |dir: &Path| dir.starts_with(&off) && (dir != off || may_remove(&off));
     for path in [from, to] {
-        for dir in path.ancestors().skip(1).take_while(|d| d.starts_with(&off)) {
+        for dir in path.ancestors().skip(1).take_while(|d| ours(d)) {
             if fs::remove_dir(dir).is_err() {
                 break;
             }
@@ -213,8 +214,21 @@ mod tests {
             let undo = toggle(&plugin, &root, true).unwrap().execute().unwrap();
             assert!(!plugin.exists() && disabled_root(&root).join(name).is_dir(), "{name}");
             undo.execute().unwrap();
-            assert!(plugin.is_dir() && !disabled_root(&root).exists(), "{name}");
+            assert!(plugin.is_dir() && !disabled_root(&root).join(name).exists(), "{name}");
         }
+    }
+
+    #[test]
+    fn pro_tools_unused_folder_is_never_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Avid/Audio/Plug-Ins");
+        let unused = tmp.path().join("Avid/Audio/Plug-Ins (Unused)");
+        let off = unused.join("Acme").join("A.aaxplugin");
+        fs::create_dir_all(&off).unwrap();
+        toggle(&off, &root, false).unwrap().execute().unwrap();
+        assert!(root.join("Acme").join("A.aaxplugin").is_dir());
+        assert!(unused.is_dir(), "Pro Tools' own folder stays");
+        assert!(!unused.join("Acme").exists(), "but an empty folder inside it is tidied up");
     }
 
     #[test]

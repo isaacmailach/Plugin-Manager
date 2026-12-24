@@ -19,6 +19,11 @@ pub fn disabled_root(root: &Path) -> PathBuf {
     root.with_file_name(name)
 }
 
+/// False for Pro Tools' folder, which must stay even when it's empty.
+pub fn may_remove(disabled_root: &Path) -> bool {
+    disabled_root.file_name().is_none_or(|name| name != AAX_UNUSED)
+}
+
 /// Folders the user may not add: a drive root has no name to build a disabled folder
 /// from, and a disabled folder would list its plugins twice.
 /// Two formats may share a folder, because each only looks for its own files.

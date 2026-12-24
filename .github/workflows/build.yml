@@ -3,9 +3,12 @@ name: Build
 # To save GitHub Actions minutes, a normal push only builds for Windows. Mac and Linux are
 # built too when the commit message contains "[all systems]", or when this is started by
 # hand from the Actions page.
+#
+# To publish a release: change the version in Cargo.toml, update packaging/release-notes.md,
+# and push to main with "[release]" in the commit message.
 on:
   push:
-    branches: [main, formats]
+    branches: [main]
     paths-ignore: ["**.md"]
   workflow_dispatch:
 
@@ -52,6 +55,38 @@ jobs:
           $image.Save("$pwd\screenshot.png")
           if ($app.HasExited) { throw "The app closed by itself (code $($app.ExitCode))" }
           $app.Kill()
+      - name: Make the installer, then try installing and removing it
+        if: contains(github.event.head_commit.message, '[release]')
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { throw "no Inno Setup" } }
+          & $iscc /Q "/DVersion=$version" packaging\windows.iss
+          if ($LASTEXITCODE) { throw "The installer couldn't be made" }
+          $setup = Get-Item target\installer\*.exe
+          Copy-Item target\release\plugin-manager.exe "target\installer\Plugin-Manager-$version-Windows-Portable.exe"
+
+          $done = Start-Process $setup.FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($done.ExitCode) { throw "Installing failed ($($done.ExitCode))" }
+          $folder = "$env:ProgramFiles\Plugin Manager"
+          $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Plugin Manager.lnk"
+          if (-not (Test-Path $shortcut)) { throw "No Start menu shortcut" }
+          $app = Start-Process "$folder\plugin-manager.exe" -PassThru
+          Start-Sleep 6
+          if ($app.HasExited) { throw "The installed app closed by itself" }
+          $app.Kill(); $app.WaitForExit()
+
+          $done = Start-Process "$folder\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          Start-Sleep 3
+          if ((Test-Path "$folder\plugin-manager.exe") -or (Test-Path $shortcut)) { throw "Uninstalling left files behind" }
+          Write-Host "Installed, opened and removed $($setup.Name)"
+      - uses: actions/upload-artifact@v4
+        if: contains(github.event.head_commit.message, '[release]')
+        with:
+          name: release-windows
+          path: target/installer/*.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -65,7 +100,7 @@ jobs:
 
   others:
     name: ${{ matrix.name }}
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all systems]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[all systems]') || contains(github.event.head_commit.message, '[release]')
     strategy:
       fail-fast: false
       matrix:
@@ -97,7 +132,7 @@ jobs:
           app="Plugin Manager.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp target/release/plugin-manager "$app/Contents/MacOS/"
-          cp crates/app/assets/icon.icns "$app/Contents/Resources/"
+          cp crates/app/assets/icon.icns packaging/third-party-licenses.html "$app/Contents/Resources/"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           sed "s/VERSION/$version/" packaging/Info.plist > "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
@@ -110,7 +145,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mkdir plugin-manager
-          cp target/release/plugin-manager crates/app/assets/icon.svg packaging/plugin-manager.desktop plugin-manager/
+          cp target/release/plugin-manager crates/app/assets/icon.svg packaging/plugin-manager.desktop packaging/third-party-licenses.html plugin-manager/
           tar czf plugin-manager.tar.gz plugin-manager
           SLINT_BACKEND=winit-software xvfb-run -a target/release/plugin-manager & pid=$!
           sleep 8; kill -0 $pid && kill $pid
@@ -119,3 +154,26 @@ jobs:
           name: Plugin-Manager-${{ matrix.name }}
           path: ${{ matrix.file }}
           if-no-files-found: error
+
+  release:
+    name: Release
+    needs: [windows, others]
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: files
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mv "files/Plugin-Manager-Mac/Plugin Manager.zip" "files/release-windows/Plugin-Manager-$version-Mac.zip"
+          mv files/Plugin-Manager-Linux/plugin-manager.tar.gz "files/release-windows/Plugin-Manager-$version-Linux.tar.gz"
+          ls -l files/release-windows
+          gh release create "v$version" files/release-windows/* --target "$GITHUB_SHA" \
+            --title "Plugin Manager $version" --notes-file packaging/release-notes.md

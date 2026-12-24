@@ -37,11 +37,13 @@ For each detail, the first source that has it wins. They run from the format's o
 
 Your own edits replace any of these. Nothing here is specific to a manufacturer, and anything not found is left blank.
 
-## Try it
+## Get it
 
-Open the latest successful run on the [Actions page](../../actions), then download
-the version for your system under *Artifacts*. Mac and Linux versions are only in some runs.
-The app isn't signed, so Windows and Mac may warn you the first time. The Mac version needs Apple Silicon.
+Download it from the [Releases page](../../releases/latest). On Windows, `Setup.exe` installs the app and
+`Portable.exe` runs without installing. The app isn't signed, so Windows and Mac may warn you the first time.
+The Mac version needs Apple Silicon.
+
+Newer test versions are on the [Actions page](../../actions), under *Artifacts* in each run.
 
 ## Build it
 
@@ -72,5 +74,4 @@ Settings, edits, undo history and saved permissions are in `%LOCALAPPDATA%\Plugi
 
 ## Next
 
-1. Installers
-2. Update checks, if enough makers turn out to publish version numbers the app can read
+- Update checks, if enough makers turn out to publish version numbers the app can read

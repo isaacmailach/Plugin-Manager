@@ -3587,7 +3587,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-manager"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "chrono",
  "futures-channel",
@@ -3602,7 +3602,7 @@ dependencies = [
 
 [[package]]
 name = "pm-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "directories",
  "json5",
