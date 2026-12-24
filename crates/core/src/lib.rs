@@ -5,6 +5,8 @@
 
 pub mod elevate;
 pub mod folders;
+pub mod format;
+pub mod lv2;
 pub mod manifest;
 pub mod metadata;
 pub mod model;
@@ -15,4 +17,5 @@ pub mod scan;
 pub mod signature;
 pub mod store;
 
+pub use format::Format;
 pub use model::*;

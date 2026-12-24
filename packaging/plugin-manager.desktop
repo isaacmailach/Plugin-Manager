@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Plugin Manager
+Comment=See, enable and disable your audio plugins
+Exec=plugin-manager
+Icon=plugin-manager
+Categories=AudioVideo;Audio;

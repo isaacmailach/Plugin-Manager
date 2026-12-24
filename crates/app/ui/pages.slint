@@ -1,6 +1,6 @@
 import { ScrollView, AboutSlint } from "std-widgets.slint";
 import { Theme, Label, Paragraph, Title, Icon, Btn, Chip, Card, Toggle } from "theme.slint";
-import { Api, RepairRow } from "types.slint";
+import { Api, FormatRow, RepairRow } from "types.slint";
 
 component Page inherits ScrollView {
     in property <string> title;
@@ -129,7 +129,7 @@ export component PermissionsPage inherits Page {
     if Api.custom-plugins.length > 0: RepairGroup {
         title: Api.custom-plugins.length == 1 ? "1 plugin with its own permissions"
             : Api.custom-plugins.length + " plugins with their own permissions";
-        note: "These work for every account, so resetting them is optional. It makes them follow your VST3 folder's permissions.";
+        note: "These work for every account, so resetting them is optional. It makes them follow their folder's permissions.";
         items: Api.custom-plugins;
         one: "Reset";
         all: "Reset all";
@@ -168,58 +168,76 @@ export component HistoryPage inherits Page {
     }
 }
 
-export component SettingsPage inherits Page {
-    title: "Settings";
-    VerticalLayout {
-        spacing: 12px;
-        HorizontalLayout {
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 2px;
-                Section { text: "Plugin folders"; }
-                Paragraph { text: "Disabled plugins move to a matching folder ending in _DISABLED, right beside the original."; }
-            }
-            VerticalLayout {
-                alignment: center;
-                Btn {
-                    text: "Add folder";
-                    icon: @image-url("../assets/folder.svg");
-                    clicked => { Api.add-folder(); }
-                }
+component FormatSection inherits VerticalLayout {
+    in property <FormatRow> format;
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Toggle {
+                on: root.format.on;
+                label: "Scan " + root.format.name;
+                toggled => { Api.set-format(root.format.id, !self.on); }
             }
         }
-        Card {
-            VerticalLayout {
-                for item[i] in Api.folders: VerticalLayout {
-                    if i > 0: Divider { }
-                    HorizontalLayout {
-                        padding: 14px;
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        spacing: 14px;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            Text { text: item.path; color: Theme.text; font-size: 13px; wrap: char-wrap; }
-                            Label { text: item.note; font-size: 12px; color: Theme.muted; }
-                        }
-                        if item.removable: VerticalLayout {
-                            alignment: center;
-                            Btn { text: "Remove"; clicked => { Api.remove-folder(item.path); } }
-                        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Label { text: root.format.name; font-weight: 600; }
+            Paragraph { text: root.format.about; font-size: 12px; }
+        }
+        if root.format.on: VerticalLayout {
+            alignment: center;
+            Btn {
+                text: "Add folder";
+                icon: @image-url("../assets/folder.svg");
+                clicked => { Api.add-folder(root.format.id); }
+            }
+        }
+    }
+    if root.format.on: Card {
+        VerticalLayout {
+            for item[i] in root.format.folders: VerticalLayout {
+                if i > 0: Divider { }
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: item.path; color: Theme.text; font-size: 13px; wrap: char-wrap; }
+                        Label { text: item.note; font-size: 12px; color: Theme.muted; }
+                    }
+                    if item.removable: VerticalLayout {
+                        alignment: center;
+                        Btn { text: "Remove"; clicked => { Api.remove-folder(root.format.id, item.path); } }
                     }
                 }
             }
         }
     }
+}
+
+export component SettingsPage inherits Page {
+    title: "Settings";
+    VerticalLayout {
+        spacing: 4px;
+        Section { text: "Plugin formats and folders"; }
+        Paragraph { text: "Disabled plugins move to a separate folder right beside the original, so DAWs don't find them."; }
+    }
+    for format in Api.formats: FormatSection { format: format; }
     if Api.permissions-supported: HorizontalLayout {
         spacing: 16px;
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: 2px;
             Section { text: "Include 32-bit plugins"; }
-            Paragraph { text: "Also scans the 32-bit VST3 folder. Most current DAWs, including Cubase, can't use these plugins."; }
+            Paragraph { text: "Also scans the folders for 32-bit plugins. Most current DAWs, including Cubase, can't use these plugins."; }
         }
         VerticalLayout {
             alignment: center;

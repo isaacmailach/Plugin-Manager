@@ -6,6 +6,7 @@ export struct PluginRow {
     category: string,
     version: string,
     vst: string,
+    format: string,
     enabled: bool,      // what it will be once changes are applied
     changed: bool,      // waiting to be applied
     locked: bool,
@@ -42,6 +43,7 @@ export struct Details {
     subtitle: string,
     lines: [InfoLine],
     contains: string,
+    is-vst3: bool,
     problem: string,    // blank when permissions are fine
     edit-name: string,
     edit-vendor: string,
@@ -75,6 +77,15 @@ export struct FolderRow {
     removable: bool,
 }
 
+export struct FormatRow {
+    id: int,
+    name: string,
+    about: string,
+    on: bool,
+    found: string,          // how many there are, on the first-start screen
+    folders: [FolderRow],
+}
+
 export struct Ask {
     title: string,
     body: string,
@@ -105,7 +116,12 @@ export global Api {
     in property <[RepairRow]> custom-plugins;
 
     in property <[HistoryRow]> history;
-    in property <[FolderRow]> folders;
+    in property <[FormatRow]> formats;
+    in property <bool> many-formats;    // more than one is being scanned
+    in property <[string]> format-options;
+    in-out property <int> format-index;
+    in property <bool> choosing;        // the first-start screen is open
+    in property <bool> can-continue;
 
     in property <string> busy;
     in-out property <string> message;
@@ -116,6 +132,7 @@ export global Api {
     callback quit();
     callback rescan();
     callback filter(string, int);
+    callback filter-format(int);
     callback search-vendors(string);
     callback pick-vendor(int, string);
     callback sort(int);
@@ -134,7 +151,9 @@ export global Api {
     callback fix-folder(string);
     callback undo(int);
     callback set-include-32bit(bool);
-    callback add-folder();
-    callback remove-folder(string);
+    callback set-format(int, bool);
+    callback finish-choosing();
+    callback add-folder(int);
+    callback remove-folder(int, string);
     callback answer(bool);
 }

@@ -290,7 +290,7 @@ fn contents(path: &Path) -> Result<Vec<(PathBuf, bool)>, walkdir::Error> {
     for entry in WalkDir::new(path) {
         let entry = entry?;
         if !entry.path_is_symlink() {
-            let runs = entry.file_type().is_dir() || crate::scan::is_vst3(entry.path());
+            let runs = entry.file_type().is_dir() || crate::format::Format::of(entry.path()).is_some();
             out.push((entry.into_path(), runs));
         }
     }

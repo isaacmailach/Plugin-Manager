@@ -2,6 +2,7 @@ import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme, Label, Paragraph, Icon, Btn, IconBtn, Chip } from "theme.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
+import { Welcome } from "welcome.slint";
 import { PermissionsPage, HistoryPage, SettingsPage } from "pages.slint";
 
 export { Api }
@@ -90,7 +91,7 @@ export component App inherits Window {
                         active: root.page == 0;
                         clicked => { root.page = 0; }
                     }
-                    NavItem {
+                    if Api.permissions-supported: NavItem {
                         text: "Permissions";
                         icon: @image-url("../assets/shield.svg");
                         active: root.page == 1;
@@ -154,6 +155,8 @@ export component App inherits Window {
                 }
             }
         }
+
+        if Api.choosing: Welcome { }
 
         if Api.asking: Rectangle {
             background: #00000080;

@@ -1,9 +1,11 @@
 //! Reads plugin details from files, without ever loading a plugin.
 //!
-//! Order of trust: `moduleinfo.json`, then file details, then other information files that
+//! Order of trust: the format's own description (`moduleinfo.json` for VST3), then file details, then other information files that
 //! came with the plugin, then the digital signature, then text in the plugin file.
 //! Anything ambiguous is left blank; a blank is better than a wrong answer.
 
+use crate::format::Format;
+use crate::lv2;
 use crate::manifest;
 use crate::model::{Field, Metadata, Source};
 use crate::names::{self, NameSearch};
@@ -45,7 +47,12 @@ pub fn read_cached(plugin: &Path, cache: &MetaCache) -> (Metadata, Option<(Strin
 
 fn stamp(plugin: &Path) -> String {
     let mut parts = Vec::new();
-    for path in [binary_of(plugin), module_info_of(plugin)].into_iter().flatten() {
+    let description = match Format::of(plugin) {
+        Some(Format::Lv2) => Some(plugin.join("manifest.ttl")),
+        Some(Format::Au) => Some(plugin.join("Contents/Info.plist")),
+        _ => module_info_of(plugin),
+    };
+    for path in [binary_of(plugin), description].into_iter().flatten() {
         // Being able to see a file isn't enough: a locked plugin can't be read.
         let Ok(info) = fs::File::open(&path).and_then(|f| f.metadata()) else { return String::new() };
         let time = info
@@ -59,6 +66,10 @@ fn stamp(plugin: &Path) -> String {
 }
 
 pub fn read(plugin: &Path) -> Metadata {
+    let format = Format::of(plugin);
+    if format == Some(Format::Lv2) {
+        return lv2::read(plugin);
+    }
     let mut meta = Metadata::default();
     if let Some(info) = module_info_of(plugin).and_then(|p| fs::read_to_string(p).ok()) {
         read_module_info(&info, &mut meta);
@@ -72,6 +83,10 @@ pub fn read(plugin: &Path) -> Metadata {
         let search = (meta.name.is_none() && names::is_technical(&stem))
             .then(|| NameSearch::new(&stem, extra.names));
         read_binary(&binary, &mut meta, search);
+        if format != Some(Format::Vst3) {
+            // Other formats can contain a VST3 version, but aren't one.
+            meta.sdk_version = None;
+        }
         let fill = |field: &mut Option<Field>, text: Option<String>| {
             if field.is_none() {
                 *field = Field::new(text.unwrap_or_default(), Source::Manifest);
@@ -101,7 +116,8 @@ fn binary_of(plugin: &Path) -> Option<PathBuf> {
     }
     let mut dirs: Vec<&str> = vec![
         "x86_64-win", "arm64ec-win", "arm64x-win", "arm64-win", "x86-win", "MacOS",
-        "x86_64-linux", "aarch64-linux",
+        "x86_64-linux", "aarch64-linux", // VST3, and any format on a Mac
+        "x64", "Win32", // AAX on Windows
     ];
     let native = match std::env::consts::OS {
         "macos" => "MacOS",
@@ -117,7 +133,7 @@ fn binary_of(plugin: &Path) -> Option<PathBuf> {
             .filter(|p| p.is_file())
             .filter(|p| {
                 let ext = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-                *dir == "MacOS" || ext == "vst3" || ext == "so"
+                *dir == "MacOS" || ["vst3", "so", "aaxplugin"].contains(&ext.as_str())
             })
             .collect();
         files.sort();
@@ -172,6 +188,41 @@ fn read_plist(path: &Path, meta: &mut Metadata) {
     };
     if meta.version.is_none() {
         meta.version = get("CFBundleShortVersionString").or_else(|| get("CFBundleVersion"));
+    }
+    if let Some(units) = dict.get("AudioComponents").and_then(|v| v.as_array()) {
+        read_audio_units(units, meta);
+    }
+}
+
+/// Audio Units describe themselves as "Maker: Plugin", with a four-letter type.
+fn read_audio_units(units: &[plist::Value], meta: &mut Metadata) {
+    let get = |unit: &plist::Value, key: &str| -> String {
+        let value = unit.as_dictionary().and_then(|d| d.get(key)).and_then(|v| v.as_string());
+        value.unwrap_or_default().to_string()
+    };
+    let full: Vec<String> = units.iter().map(|u| get(u, "name")).filter(|n| !n.is_empty()).collect();
+    let split = |name: &str| -> (String, String) {
+        name.split_once(':').map_or((String::new(), name.trim().into()), |(maker, plugin)| {
+            (maker.trim().into(), plugin.trim().into())
+        })
+    };
+    let agreed = |values: Vec<String>| -> String {
+        let all: BTreeSet<String> = values.into_iter().collect();
+        if all.len() == 1 { all.into_iter().next().unwrap_or_default() } else { String::new() }
+    };
+    meta.vendor = Field::new(agreed(full.iter().map(|n| split(n).0).collect()), Source::Description);
+    let category = |unit: &plist::Value| match get(unit, "type").as_str() {
+        "aumu" => "Instrument",
+        "aufx" | "aumf" => "Fx",
+        "aumi" => "MIDI",
+        "augn" => "Generator",
+        _ => "",
+    };
+    meta.category =
+        Field::new(agreed(units.iter().map(|u| category(u).to_string()).collect()), Source::Description);
+    match full.as_slice() {
+        [one] => meta.name = Field::new(split(one).1, Source::Description),
+        many => meta.contains = many.iter().map(|n| split(n).1).collect(),
     }
 }
 
@@ -409,6 +460,44 @@ mod tests {
         let explorer = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("explorer.exe");
         assert_eq!(read_signer(&explorer), Field::new("Microsoft Windows", Source::Signature));
         assert!(read(&explorer).vendor.unwrap().value.contains("Microsoft"));
+    }
+
+    #[test]
+    fn audio_units_describe_themselves() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = dir.path().join("Verb.component");
+        fs::create_dir_all(plugin.join("Contents")).unwrap();
+        let unit = |name: &str| format!("<dict><key>name</key><string>{name}</string><key>type</key><string>aufx</string></dict>");
+        let write = |units: &str| {
+            let text = format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
+                <key>CFBundleShortVersionString</key><string>3.1</string>
+                <key>AudioComponents</key><array>{units}</array></dict></plist>"#
+            );
+            fs::write(plugin.join("Contents/Info.plist"), text).unwrap();
+        };
+        write(&unit("Acme Audio: Big Verb"));
+        let m = read(&plugin);
+        assert_eq!(m.name, Field::new("Big Verb", Source::Description));
+        assert_eq!(m.vendor.unwrap().value, "Acme Audio");
+        assert_eq!((m.category.unwrap().value, m.version.unwrap().value), ("Fx".into(), "3.1".into()));
+
+        write(&(unit("Acme Audio: One") + &unit("Acme Audio: Two")));
+        let m = read(&plugin);
+        assert_eq!(m.contains, ["One", "Two"]);
+        assert_eq!((m.name, m.vendor.unwrap().value), (None, "Acme Audio".into()));
+    }
+
+    #[test]
+    fn aax_code_is_found_and_has_no_vst_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = dir.path().join("maker_verb.aaxplugin");
+        let code = plugin.join("Contents/x64");
+        fs::create_dir_all(&code).unwrap();
+        fs::write(code.join("maker_verb.aaxplugin"), b"\0VST 3.7.9\0Maker Verb\0").unwrap();
+        let m = read(&plugin);
+        assert_eq!(m.name.unwrap().value, "Maker Verb");
+        assert!(m.sdk_version.is_none());
     }
 
     #[test]

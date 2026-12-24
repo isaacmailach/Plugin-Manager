@@ -1,4 +1,4 @@
-//! Runs operations, asking Windows for administrator rights only when they're needed.
+//! Runs operations, asking the system for administrator rights only when they're needed.
 //!
 //! The app itself never runs as administrator. Instead it starts a second, hidden copy of
 //! itself that does one list of jobs and exits. The list's fingerprint is part of the
@@ -29,7 +29,7 @@ pub fn run(ops: &[Op], work_dir: &Path) -> Vec<OpResult> {
     let retry: Vec<usize> = (0..ops.len())
         .filter(|i| matches!(&results[*i], Err(e) if e.kind == ErrorKind::AccessDenied))
         .collect();
-    if elevated || retry.is_empty() || !cfg!(windows) {
+    if elevated || retry.is_empty() {
         return results;
     }
     let batch: Vec<Op> = retry.iter().map(|i| ops[*i].clone()).collect();
@@ -156,9 +156,50 @@ fn launch(exe: &Path, job: &Path, fingerprint: &str) -> Result<(), OpError> {
     Ok(())
 }
 
+/// The standard ways to ask for a password: `osascript` on a Mac, `pkexec` on Linux.
 #[cfg(not(windows))]
-fn launch(_: &Path, _: &Path, _: &str) -> Result<(), OpError> {
-    Err(OpError::new(ErrorKind::AccessDenied, "This needs administrator rights."))
+fn launch(exe: &Path, job: &Path, fingerprint: &str) -> Result<(), OpError> {
+    use std::process::Command;
+    let mut command = if cfg!(target_os = "macos") {
+        let mut c = Command::new("/usr/bin/osascript");
+        c.arg("-e").arg(mac_script(exe, job, fingerprint));
+        c
+    } else {
+        let mut c = Command::new("pkexec");
+        c.arg(exe).arg(HELPER_FLAG).arg(job).arg(fingerprint);
+        c
+    };
+    let done = command.output().map_err(|e| {
+        OpError::new(
+            ErrorKind::AccessDenied,
+            format!("This needs administrator rights, and the app couldn't ask for them: {e}"),
+        )
+    })?;
+    if done.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&done.stderr);
+    // 126 is pkexec's code for a closed prompt, and -128 is the Mac's.
+    if done.status.code() == Some(126) || said.contains("-128") {
+        return Err(OpError::new(
+            ErrorKind::Cancelled,
+            "You declined the administrator prompt, so nothing was changed.",
+        ));
+    }
+    Err(OpError::new(ErrorKind::Other, format!("The administrator step failed. {}", said.trim())))
+}
+
+/// An AppleScript holding a shell command, so names are quoted once for each.
+#[cfg(any(target_os = "macos", test))]
+fn mac_script(exe: &Path, job: &Path, fingerprint: &str) -> String {
+    let shell = |p: &Path| format!("'{}'", p.to_string_lossy().replace('\'', r"'\''"));
+    let command = format!("{} {HELPER_FLAG} {} {fingerprint}", shell(exe), shell(job));
+    let quoted = command.replace('\\', r"\\").replace('"', "\\\"");
+    format!("do shell script \"{quoted}\" with administrator privileges")
+}
+#[cfg(not(any(target_os = "macos", windows, test)))]
+fn mac_script(_: &Path, _: &Path, _: &str) -> String {
+    String::new()
 }
 
 #[cfg(test)]
@@ -195,5 +236,14 @@ mod tests {
         let (job, _, plugin) = job(tmp.path());
         assert_eq!(helper_main(&job, &fingerprint(b"something else")), 3);
         assert!(plugin.exists());
+    }
+
+    #[test]
+    fn mac_command_survives_awkward_names() {
+        let script = mac_script(Path::new("/A \"b\"/it's"), Path::new("/j\\x"), "ff");
+        assert_eq!(
+            script,
+            r#"do shell script "'/A \"b\"/it'\\''s' --elevated-job '/j\\x' ff" with administrator privileges"#
+        );
     }
 }

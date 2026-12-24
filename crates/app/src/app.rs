@@ -5,11 +5,11 @@ use crate::selection::Selection;
 use crate::{Api, App, Ask, view};
 use futures_channel::oneshot;
 use pm_core::elevate;
-use pm_core::folders::{self, default_folders};
+use pm_core::folders;
 use pm_core::ops::{Op, OpResult, toggle};
-use pm_core::scan::{ScanResult, scan};
-use pm_core::store::{HistoryEntry, Override, Overrides, Settings, Store, now, override_key};
-use pm_core::{FolderIssue, FolderKind, Metadata, PermStatus, Plugin, PluginFolder};
+use pm_core::scan::{self, ScanResult, scan};
+use pm_core::store::{ExtraFolder, HistoryEntry, Override, Overrides, Settings, Store, now, override_key};
+use pm_core::{FolderIssue, FolderKind, Format, Metadata, PermStatus, Plugin, PluginFolder};
 use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -35,9 +35,20 @@ pub struct State {
     /// The manufacturer filter. An empty name finds plugins without one.
     pub vendor: Option<String>,
     pub vendor_search: String,
+    pub format: Option<Format>,
+    /// The formats this system has.
+    pub available: Vec<Format>,
+    /// On the first start: what's switched on so far, and how many of each there are.
+    pub choosing: Option<Choice>,
     pub sort: (i32, bool),
     pub permissions_supported: bool,
     answer: Option<oneshot::Sender<bool>>,
+}
+
+#[derive(Default)]
+pub struct Choice {
+    pub on: Vec<Format>,
+    pub found: HashMap<Format, usize>,
 }
 
 impl State {
@@ -56,20 +67,29 @@ impl State {
             status: 0,
             vendor: None,
             vendor_search: String::new(),
+            format: None,
+            available: Format::available(),
+            choosing: None,
             sort: (1, false),
             permissions_supported: cfg!(windows),
             answer: None,
         }
     }
 
-    pub fn folders(&self) -> Vec<PluginFolder> {
-        self.folders_with(self.settings.include_32bit)
+    /// The formats being scanned.
+    pub fn formats(&self) -> Vec<Format> {
+        let chosen = self.settings.formats.as_deref().unwrap_or(&[Format::Vst3]);
+        self.available.iter().copied().filter(|f| chosen.contains(f)).collect()
     }
 
-    fn folders_with(&self, include_32bit: bool) -> Vec<PluginFolder> {
-        let mut all = default_folders(include_32bit);
-        for path in &self.settings.extra_folders {
-            all.push(PluginFolder { path: path.clone(), kind: FolderKind::Custom });
+    pub fn folders(&self) -> Vec<PluginFolder> {
+        self.formats().into_iter().flat_map(|f| self.folders_of(f, self.settings.include_32bit)).collect()
+    }
+
+    pub fn folders_of(&self, format: Format, include_32bit: bool) -> Vec<PluginFolder> {
+        let mut all = format.default_folders(include_32bit);
+        for extra in self.settings.folders.iter().filter(|f| f.format == format) {
+            all.push(PluginFolder { path: extra.path.clone(), kind: FolderKind::Custom, format });
         }
         all
     }
@@ -138,6 +158,9 @@ impl State {
         {
             self.vendor = None;
         }
+        if self.format.is_some_and(|f| !self.formats().contains(&f)) {
+            self.format = None;
+        }
         let shown = self.shown_paths();
         self.selection.keep_shown(&shown);
     }
@@ -151,10 +174,11 @@ impl State {
             .filter(|p| match self.status {
                 1 => p.enabled,
                 2 => !p.enabled,
-                3 => p.perm.needs_repair(),
-                4 => self.pending.contains(&p.path),
+                3 => self.pending.contains(&p.path),
+                4 => p.perm.needs_repair(),
                 _ => true,
             })
+            .filter(|p| self.format.is_none_or(|f| p.format == f))
             .filter(|p| self.vendor.as_deref().is_none_or(|v| view::text(&p.meta.vendor) == v))
             .filter(|p| {
                 let all = [
@@ -186,6 +210,8 @@ impl State {
                 3 => by_text(view::category(a), view::category(b)),
                 4 => by_text(view::text(&a.meta.version), view::text(&b.meta.version)),
                 5 => by_text(view::text(&a.meta.sdk_version), view::text(&b.meta.sdk_version)),
+                6 if down => b.format.cmp(&a.format),
+                6 => a.format.cmp(&b.format),
                 _ => by_text(a.name(), b.name()),
             }
             .then_with(|| view::natural(&a.name(), &b.name()))
@@ -330,7 +356,11 @@ impl Ctx {
     }
 
     async fn run_ops(&self, ops: Vec<Op>) -> Vec<OpResult> {
-        self.busy(if cfg!(windows) { "Working. Windows may ask for approval." } else { "Working…" });
+        self.busy(if cfg!(windows) {
+            "Working. Windows may ask for approval."
+        } else {
+            "Working. You may be asked for your password."
+        });
         let dir = self.state.borrow().store.dir().join("jobs");
         let count = ops.len();
         let results = background(move || elevate::run(&ops, &dir)).await;
@@ -387,7 +417,7 @@ impl Ctx {
             .confirm(
                 &title,
                 &names.join("\n"),
-                "This clears permissions set on the plugin itself, so it follows your VST3 folder's instead. \
+                "This clears permissions set on the plugin itself, so it follows its folder's instead. \
                  The current ones are saved first, so you can undo this from History. \
                  Close your DAW before you start.",
                 "Repair",
@@ -449,23 +479,93 @@ impl Ctx {
         self.report(&failed);
     }
 
-    async fn add_folder(&self) {
-        let picked = rfd::AsyncFileDialog::new().set_title("Choose a VST3 folder").pick_folder().await;
+    /// The first-start question. Formats that are already installed start switched on.
+    async fn choose_formats(&self) {
+        self.busy("Looking for plugins…");
+        let all: Vec<(Format, Vec<PluginFolder>)> = {
+            let s = self.state.borrow();
+            s.available.iter().map(|f| (*f, s.folders_of(*f, false))).collect()
+        };
+        let found: HashMap<Format, usize> =
+            background(move || all.into_iter().map(|(f, folders)| (f, scan::count(&folders))).collect())
+                .await
+                .unwrap_or_default();
+        self.busy("");
+        {
+            let mut s = self.state.borrow_mut();
+            let has = |f: &Format| *f == Format::Vst3 || found.get(f).is_some_and(|n| *n > 0);
+            let on = s.available.iter().copied().filter(has).collect();
+            s.choosing = Some(Choice { on, found });
+        }
+        self.refresh();
+    }
+
+    async fn set_format(&self, format: Format, on: bool) {
+        let set = |list: &mut Vec<Format>| {
+            list.retain(|f| *f != format);
+            if on {
+                list.push(format);
+            }
+        };
+        let saved = {
+            let mut s = self.state.borrow_mut();
+            if let Some(choice) = &mut s.choosing {
+                set(&mut choice.on);
+                None
+            } else {
+                let mut formats = s.formats();
+                set(&mut formats);
+                if formats.is_empty() {
+                    drop(s);
+                    return self.say("Keep at least one format switched on.", true);
+                }
+                s.settings.formats = Some(formats);
+                Some(s.store.save_settings(&s.settings))
+            }
+        };
+        match saved {
+            None => self.refresh(),
+            Some(saved) => {
+                self.rescan().await;
+                self.check(saved);
+            }
+        }
+    }
+
+    async fn finish_choosing(&self) {
+        let saved = {
+            let mut s = self.state.borrow_mut();
+            let Some(choice) = s.choosing.take_if(|c| !c.on.is_empty()) else { return };
+            s.settings.formats = Some(choice.on);
+            s.store.save_settings(&s.settings)
+        };
+        self.refresh(); // so the list is behind the scan, not this screen
+        self.rescan().await;
+        self.check(saved);
+    }
+
+    async fn add_folder(&self, format: Format) {
+        let title = format!("Choose a folder of {} plugins", format.label());
+        let picked = rfd::AsyncFileDialog::new().set_title(title).pick_folder().await;
         let Some(folder) = picked else { return };
         let path = folder.path().to_path_buf();
         // Counts the 32-bit folder even when it's off, so it can't end up listed twice.
-        let current = self.state.borrow().folders_with(true);
-        if let Err(why) = folders::check_custom_folder(&path, &current) {
+        let current = self.state.borrow().folders_of(format, true);
+        if let Err(why) = folders::check_custom_folder(&path, format, &current) {
             return self.say(why, true);
         }
         let saved = {
             let mut s = self.state.borrow_mut();
-            s.settings.extra_folders.push(path);
+            s.settings.folders.push(ExtraFolder { format, path });
             s.store.save_settings(&s.settings)
         };
         self.rescan().await;
         self.check(saved);
     }
+}
+
+fn format_at(id: i32) -> Option<Format> {
+    Format::ALL.get(usize::try_from(id).ok()?).copied()
 }
 
 pub fn run() -> Result<(), slint::PlatformError> {
@@ -504,6 +604,26 @@ pub fn run() -> Result<(), slint::PlatformError> {
         }
         c.refresh();
     });
+
+    let c = ctx.clone();
+    api.on_filter_format(move |index| {
+        {
+            let mut s = c.state.borrow_mut();
+            // The first option is "All formats".
+            s.format = usize::try_from(index - 1).ok().and_then(|i| s.formats().get(i).copied());
+        }
+        c.refresh();
+    });
+
+    let c = ctx.clone();
+    api.on_set_format(move |id, on| {
+        if let Some(format) = format_at(id) {
+            c.spawn(|c| async move { c.set_format(format, on).await });
+        }
+    });
+
+    let c = ctx.clone();
+    api.on_finish_choosing(move || c.spawn(|c| async move { c.finish_choosing().await }));
 
     let c = ctx.clone();
     api.on_search_vendors(move |text| {
@@ -690,13 +810,18 @@ pub fn run() -> Result<(), slint::PlatformError> {
     });
 
     let c = ctx.clone();
-    api.on_add_folder(move || c.spawn(|c| async move { c.add_folder().await }));
+    api.on_add_folder(move |id| {
+        if let Some(format) = format_at(id) {
+            c.spawn(|c| async move { c.add_folder(format).await });
+        }
+    });
 
     let c = ctx.clone();
-    api.on_remove_folder(move |path| {
+    api.on_remove_folder(move |id, path| {
         let saved = {
             let mut s = c.state.borrow_mut();
-            s.settings.extra_folders.retain(|f| f != Path::new(path.as_str()));
+            let format = format_at(id);
+            s.settings.folders.retain(|f| Some(f.format) != format || f.path != Path::new(path.as_str()));
             s.store.save_settings(&s.settings)
         };
         c.check(saved);
@@ -707,7 +832,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     if let Some(page) = crate::demo::requested() {
         crate::demo::fill(&mut ctx.state.borrow_mut());
         ctx.refresh();
-        ui.set_page(page);
+        ui.set_page(page % 4);
         if std::env::args().any(|a| a == "--dark") {
             ui.invoke_use_dark();
         }
@@ -715,7 +840,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
 
     ctx.refresh();
-    ctx.spawn(|c| async move { c.rescan().await });
+    let first_start = ctx.state.borrow().settings.formats.is_none();
+    ctx.spawn(|c| async move {
+        if first_start {
+            c.choose_formats().await;
+        } else {
+            c.rescan().await;
+        }
+    });
     ui.run()
 }
 

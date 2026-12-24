@@ -1,5 +1,6 @@
 //! Settings, your own edits, the undo history and the metadata cache, saved as JSON.
 
+use crate::format::Format;
 use crate::metadata::CacheEntry;
 use crate::model::{Field, Metadata, Source};
 use crate::ops::Op;
@@ -15,13 +16,24 @@ pub type Overrides = BTreeMap<String, Override>;
 
 const HISTORY_LIMIT: usize = 200;
 /// Bump this when metadata reading improves, so old results are read again.
-const CACHE_FILE: &str = "metadata-cache-5.json";
+const CACHE_FILE: &str = "metadata-cache-6.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    pub extra_folders: Vec<PathBuf>,
+    /// The formats to scan, or nothing if the user hasn't been asked yet.
+    pub formats: Option<Vec<Format>>,
+    pub folders: Vec<ExtraFolder>,
+    /// How version 0.2 saved added folders, when every plugin was a VST3.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    extra_folders: Vec<PathBuf>,
     pub include_32bit: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtraFolder {
+    pub format: Format,
+    pub path: PathBuf,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,7 +122,10 @@ impl Store {
     }
 
     pub fn settings(&self) -> Settings {
-        self.load("settings.json")
+        let mut settings: Settings = self.load("settings.json");
+        let old = std::mem::take(&mut settings.extra_folders);
+        settings.folders.extend(old.into_iter().map(|path| ExtraFolder { format: Format::Vst3, path }));
+        settings
     }
     pub fn save_settings(&self, v: &Settings) -> Result<(), String> {
         self.save("settings.json", v)
@@ -149,10 +164,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::at(dir.path().into());
         std::fs::write(dir.path().join("settings.json"), "{oops").unwrap();
-        assert!(store.settings().extra_folders.is_empty());
+        assert!(store.settings().folders.is_empty());
         assert!(dir.path().join("settings.damaged.json").exists());
-        let s = Settings { extra_folders: vec!["/x".into()], ..Default::default() };
+        let folder = ExtraFolder { format: Format::Clap, path: "/x".into() };
+        let s = Settings { folders: vec![folder], ..Default::default() };
         store.save_settings(&s).unwrap();
-        assert_eq!(store.settings().extra_folders, s.extra_folders);
+        assert_eq!(store.settings().folders, s.folders);
+    }
+
+    #[test]
+    fn settings_from_version_0_2_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into());
+        let old = r#"{"extra_folders":["/old"],"include_32bit":true}"#;
+        std::fs::write(dir.path().join("settings.json"), old).unwrap();
+        for _ in 0..2 {
+            let s = store.settings();
+            assert_eq!(s.folders, [ExtraFolder { format: Format::Vst3, path: "/old".into() }]);
+            assert!(s.include_32bit && s.formats.is_none());
+            store.save_settings(&s).unwrap(); // must not be added again next time
+        }
     }
 }

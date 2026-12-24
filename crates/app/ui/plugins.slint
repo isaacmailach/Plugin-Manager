@@ -87,6 +87,7 @@ component Row inherits Rectangle {
             alignment: center;
             Chip { text: "Locked"; }
         }
+        if Api.many-formats: Label { width: 48px; text: root.item.format; color: Theme.muted; }
         if !root.narrow: Label { width: 170px; text: root.item.vendor; color: Theme.muted; }
         if !root.narrow: Label { width: 140px; text: root.item.category; color: Theme.muted; }
         Label { width: 84px; text: root.item.version; color: Theme.muted; }
@@ -186,7 +187,7 @@ component DetailsPanel inherits Rectangle {
                     name := EditBox { label: "Name"; text: Api.details.edit-name; }
                     vendor := EditBox { label: "Manufacturer"; text: Api.details.edit-vendor; }
                     category := EditBox { label: "Category"; text: Api.details.edit-category; }
-                    vst := EditBox { label: "VST version"; text: Api.details.edit-vst; }
+                    vst := EditBox { label: "VST version"; text: Api.details.edit-vst; visible: Api.details.is-vst3; }
                     Paragraph {
                         font-size: 12px;
                         text: "Saved in this app only. Clear a box to go back to what the plugin says.";
@@ -296,7 +297,9 @@ component GroupPanel inherits Rectangle {
 export component PluginsPage inherits Rectangle {
     // Measured from the window, because measuring the list itself would be circular.
     in property <length> available;
-    property <bool> narrow: available - (Api.group.count > 0 ? 320px : 0px) < 780px;
+    // In a small window the details cover part of the list instead of squeezing it.
+    property <bool> overlay: available < 320px + 600px;
+    property <bool> narrow: available - (Api.group.count > 0 && !overlay ? 320px : 0px) - (Api.many-formats ? 64px : 0px) < 850px;
 
     HorizontalLayout {
         VerticalLayout {
@@ -333,12 +336,23 @@ export component PluginsPage inherits Rectangle {
                     }
                     status := Dropdown {
                         label: "Show";
-                        width: 150px;
+                        width: Api.many-formats ? 126px : 150px;
                         height: 32px;
-                        model: ["All plugins", "Enabled", "Disabled", "Locked", "Changed"];
+                        // Plugins can only be locked on Windows.
+                        model: Api.permissions-supported
+                            ? ["All plugins", "Enabled", "Disabled", "Changed", "Locked"]
+                            : ["All plugins", "Enabled", "Disabled", "Changed"];
                         selected => { Api.filter(search.text, self.current-index); }
                     }
-                    VendorPicker { width: 190px; }
+                    if Api.many-formats: Dropdown {
+                        label: "Format";
+                        width: 126px;
+                        height: 32px;
+                        model: Api.format-options;
+                        current-index <=> Api.format-index;
+                        selected => { Api.filter-format(self.current-index); }
+                    }
+                    VendorPicker { width: Api.many-formats ? 172px : 190px; }
                 }
             }
             Rectangle {
@@ -349,6 +363,7 @@ export component PluginsPage inherits Rectangle {
                     spacing: 16px;
                     HeaderCell { width: 36px; text: "On"; column: 0; }
                     HeaderCell { horizontal-stretch: 1; min-width: 120px; text: "Name"; column: 1; }
+                    if Api.many-formats: HeaderCell { width: 48px; text: "Format"; column: 6; }
                     if !root.narrow: HeaderCell { width: 170px; text: "Manufacturer"; column: 2; }
                     if !root.narrow: HeaderCell { width: 140px; text: "Category"; column: 3; }
                     HeaderCell { width: 84px; text: "Version"; column: 4; }
@@ -383,7 +398,7 @@ export component PluginsPage inherits Rectangle {
                     alignment: center;
                     spacing: 6px;
                     Label {
-                        text: Api.nothing-installed ? "No VST3 plugins found" : "No plugins match";
+                        text: Api.nothing-installed ? "No plugins found" : "No plugins match";
                         font-size: 16px;
                         font-weight: 600;
                         horizontal-alignment: center;
@@ -412,7 +427,18 @@ export component PluginsPage inherits Rectangle {
                 }
             }
         }
-        if Api.group.count == 1: DetailsPanel { }
-        if Api.group.count > 1: GroupPanel { }
+        if Api.group.count == 1 && !root.overlay: DetailsPanel { }
+        if Api.group.count > 1 && !root.overlay: GroupPanel { }
+    }
+    if Api.group.count > 0 && root.overlay: Rectangle {
+        x: parent.width - 320px;
+        y: 0;
+        width: 320px;
+        // Leaves the Apply button reachable.
+        height: parent.height - (Api.pending > 0 ? 60px : 0px);
+        // Keeps clicks away from the list underneath.
+        TouchArea { }
+        if Api.group.count == 1: DetailsPanel { height: 100%; }
+        if Api.group.count > 1: GroupPanel { height: 100%; }
     }
 }

@@ -2,7 +2,7 @@
 
 use crate::folders::disabled_root;
 use crate::perms::{self, AclBackup};
-use crate::scan::is_vst3;
+use crate::format::Format;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -91,9 +91,13 @@ impl Op {
         };
         let ok = match self {
             Op::Move { root, from, to } => {
-                clean(root) && is_vst3(from) && is_vst3(to) && within(root, from) && within(root, to)
+                clean(root)
+                    && Format::of(from).is_some()
+                    && from.file_name() == to.file_name()
+                    && within(root, from)
+                    && within(root, to)
             }
-            Op::RepairPlugin { root, path } => clean(root) && is_vst3(path) && within(root, path),
+            Op::RepairPlugin { root, path } => clean(root) && Format::of(path).is_some() && within(root, path),
             Op::RepairFolder { root } => clean(root) && root.file_name().is_some(),
             Op::RestorePermissions { root, backups } => {
                 clean(root) && backups.iter().all(|b| b.path == *root || within(root, &b.path))
@@ -192,6 +196,25 @@ mod tests {
         let err = toggle(&off, &root, false).unwrap().execute().unwrap_err();
         assert_eq!(err.kind, ErrorKind::AlreadyExists);
         assert!(off.exists() && plugin.exists());
+    }
+
+    #[test]
+    fn every_format_can_be_disabled_and_enabled() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (root, name) in [
+            ("CLAP", "A.clap"),
+            ("Components", "A.component"),
+            ("Avid/Audio/Plug-Ins", "A.aaxplugin"),
+            (".lv2", "a.lv2"),
+        ] {
+            let root = tmp.path().join(root);
+            let plugin = root.join(name);
+            fs::create_dir_all(&plugin).unwrap();
+            let undo = toggle(&plugin, &root, true).unwrap().execute().unwrap();
+            assert!(!plugin.exists() && disabled_root(&root).join(name).is_dir(), "{name}");
+            undo.execute().unwrap();
+            assert!(plugin.is_dir() && !disabled_root(&root).exists(), "{name}");
+        }
     }
 
     #[test]
