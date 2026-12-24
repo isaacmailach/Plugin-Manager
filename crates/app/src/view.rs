@@ -1,15 +1,17 @@
 //! Turns the app's state into the words and rows on screen.
 
 use crate::app::{State, update_model};
-use crate::{Api, Details, FolderRow, HistoryRow, InfoLine, IssueRow, PluginRow, RepairRow};
+use crate::{Api, Details, FolderRow, HistoryRow, Group, InfoLine, IssueRow, PluginRow, RepairRow, VendorRow};
 use chrono::{Local, TimeZone};
 use pm_core::folders::folder_32bit;
 use pm_core::ops::Op;
 use pm_core::{Field, FolderKind, PermStatus, Plugin, Source, pretty_category};
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{ModelRc, VecModel};
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
-pub const ALL_VENDORS: &str = "All manufacturers";
+const ALL_VENDORS: &str = "All manufacturers";
+const NO_VENDOR: &str = "No manufacturer";
 
 pub fn text(field: &Option<Field>) -> String {
     field.as_ref().map(|f| f.value.clone()).unwrap_or_default()
@@ -79,20 +81,57 @@ fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-/// Updates the manufacturer menu. Returns true if it changed, which also resets the
-/// menu to its first option, so the caller must clear the filter to match.
-pub fn refresh_vendors(api: &Api, s: &State) -> bool {
-    let mut vendors: Vec<String> =
-        s.plugins.iter().map(|p| text(&p.meta.vendor)).filter(|v| !v.is_empty()).collect();
-    vendors.sort_by(|a, b| natural(a, b).then_with(|| a.cmp(b)));
-    vendors.dedup();
-    let mut options: Vec<SharedString> = vec![ALL_VENDORS.into()];
-    options.extend(vendors.into_iter().map(SharedString::from));
-    let changed = !api.get_vendors().iter().eq(options.iter().cloned());
-    if changed {
-        api.set_vendors(model(options));
+/// The manufacturer menu, narrowed down by its search box.
+fn vendor_rows(s: &State) -> Vec<VendorRow> {
+    let mut counts: BTreeMap<String, i32> = BTreeMap::new();
+    for p in &s.plugins {
+        *counts.entry(text(&p.meta.vendor)).or_default() += 1;
     }
-    changed
+    let blank = counts.remove("").unwrap_or(0);
+    let row = |label: &str, name: &str, kind, count| VendorRow {
+        label: label.into(),
+        name: name.into(),
+        kind,
+        count,
+        active: match kind {
+            0 => s.vendor.is_none(),
+            _ => s.vendor.as_deref() == Some(name),
+        },
+    };
+    let query = s.vendor_search.trim().to_lowercase();
+    let mut names: Vec<(String, i32)> =
+        counts.into_iter().filter(|(name, _)| name.to_lowercase().contains(&query)).collect();
+    // Names that begin with what was typed come first.
+    names.sort_by(|a, b| {
+        let later = |n: &str| !n.to_lowercase().starts_with(&query);
+        later(&a.0).cmp(&later(&b.0)).then_with(|| natural(&a.0, &b.0))
+    });
+    let mut rows = Vec::new();
+    if query.is_empty() {
+        rows.push(row(ALL_VENDORS, "", 0, s.plugins.len() as i32));
+        if blank > 0 {
+            rows.push(row(NO_VENDOR, "", 1, blank));
+        }
+    }
+    rows.extend(names.iter().map(|(name, count)| row(name, name, 2, *count)));
+    rows
+}
+
+/// What the panel says when several plugins are selected.
+fn group(s: &State) -> Group {
+    const MOST: usize = 100;
+    let chosen: Vec<&Plugin> = s.visible().into_iter().filter(|p| s.selection.contains(&p.path)).collect();
+    let mut names: Vec<String> = chosen.iter().take(MOST).map(|p| p.name()).collect();
+    if chosen.len() > MOST {
+        names.push(format!("and {} more", chosen.len() - MOST));
+    }
+    Group {
+        count: s.selection.len() as i32,
+        names: names.join("\n").into(),
+        can_enable: chosen.iter().any(|p| !s.will_be_enabled(p)),
+        can_disable: chosen.iter().any(|p| s.will_be_enabled(p)),
+        locked: chosen.iter().filter(|p| p.perm.needs_repair()).count() as i32,
+    }
 }
 
 pub fn refresh(api: &Api, s: &State) {
@@ -110,10 +149,11 @@ pub fn refresh(api: &Api, s: &State) {
                 category: category(p).into(),
                 version: text(&p.meta.version).into(),
                 vst: text(&p.meta.sdk_version).into(),
-                enabled: p.enabled != changed,
+                enabled: s.will_be_enabled(p),
                 changed,
                 locked: p.perm.needs_repair(),
                 bits32: x86.as_ref() == Some(&p.root),
+                selected: s.selection.contains(&p.path),
             }
         })
         .collect::<Vec<_>>();
@@ -145,11 +185,19 @@ pub fn refresh(api: &Api, s: &State) {
     api.set_pending(s.pending.len() as i32);
     api.set_pending_text(parts.join("   ·   ").into());
 
-    let selected = s.selected.as_ref().and_then(|p| s.find(p));
-    api.set_has_details(selected.is_some());
-    if let Some(p) = selected {
+    api.set_group(group(s));
+    if let Some(p) = s.selection.single().and_then(|p| s.find(p)) {
         api.set_details(details(p));
     }
+    if let Some(m) = update_model(api.get_vendors(), vendor_rows(s)) {
+        api.set_vendors(m);
+    }
+    let label = match s.vendor.as_deref() {
+        None => ALL_VENDORS,
+        Some("") => NO_VENDOR,
+        Some(name) => name,
+    };
+    api.set_vendor_label(label.into());
 
     let row = |p: &Plugin, detail: &str| RepairRow {
         path: p.path.to_string_lossy().as_ref().into(),

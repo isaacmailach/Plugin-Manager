@@ -7,7 +7,7 @@ The code is written to work on Mac and Linux too, but those builds are on hold u
 
 - **Lists your plugins** with manufacturer, category, version and VST version, where the plugin gives them.
   You can fill in the gaps yourself.
-- **Enables and disables plugins** in batches, by moving them to a `VST3_DISABLED` folder beside the real one.
+- **Enables and disables plugins** one at a time or in groups (Ctrl+click, Shift+click or Ctrl+A), by moving them to a `VST3_DISABLED` folder beside the real one.
 - **Finds and repairs locked plugins** (Windows): ones that only work for the account that installed them.
 - **Undoes** any of its changes from the History page.
 
@@ -23,6 +23,7 @@ For each detail, the first source that has it wins. They run from the VST3 stand
 3. Another information file in the plugin's folder, if it refers to the plugin by its file name
 4. The digital signature (manufacturer only)
 5. Text inside the plugin file (name, category and VST version)
+6. The folder it's in, if another plugin names the same manufacturer (manufacturer only)
 
 Your own edits replace any of these. Nothing here is specific to a manufacturer, and anything not found is left blank.
 
@@ -60,9 +61,7 @@ Settings, edits, undo history and saved permissions are in `%LOCALAPPDATA%\Plugi
 ## Next
 
 1. Update checks from a separate repository of plugin versions, with links to downloads and manufacturer apps
-2. Selecting several plugins at once, to enable or disable them together
-3. A search box in the manufacturer filter
-4. CLAP, LV2, Audio Units and AAX
-5. Installers, and Mac and Linux builds
+2. CLAP, LV2, Audio Units and AAX
+3. Installers, and Mac and Linux builds
 
 VST2 won't be supported.

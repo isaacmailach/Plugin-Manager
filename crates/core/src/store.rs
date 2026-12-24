@@ -15,7 +15,7 @@ pub type Overrides = BTreeMap<String, Override>;
 
 const HISTORY_LIMIT: usize = 200;
 /// Bump this when metadata reading improves, so old results are read again.
-const CACHE_FILE: &str = "metadata-cache-4.json";
+const CACHE_FILE: &str = "metadata-cache-5.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]

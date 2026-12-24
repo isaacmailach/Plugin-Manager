@@ -55,7 +55,7 @@ pub fn fill(s: &mut State) {
         fixable: true,
     }];
     s.pending = [root.join("Moraine.vst3"), root.join("Ironwood Drums.vst3")].into();
-    s.selected = Some(root.join("Ferrous Comp 76.vst3"));
+    s.selection.replace([root.join("Ferrous Comp 76.vst3")]);
     s.history = [("Disabled Old Mill Limiter", false), ("Repaired permissions for Basin Reverb and Paperclip", false), ("Disabled Quarry Bass", true)]
         .into_iter()
         .enumerate()

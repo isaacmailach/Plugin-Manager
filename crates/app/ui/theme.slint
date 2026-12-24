@@ -199,6 +199,7 @@ export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <image> icon;
     callback edited(string);
+    public function focus-input() { input.focus(); }
     height: 32px;
     border-radius: 6px;
     background: Theme.raised;

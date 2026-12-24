@@ -4,6 +4,7 @@
 mod app;
 #[cfg(debug_assertions)]
 mod demo;
+mod selection;
 mod view;
 
 slint::include_modules!();

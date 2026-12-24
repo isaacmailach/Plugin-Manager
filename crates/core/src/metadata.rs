@@ -237,8 +237,8 @@ fn read_windows_details(bytes: &[u8], meta: &mut Metadata, name: &mut Option<Nam
     if meta.version.is_none() {
         meta.version = get("ProductVersion")
             .or_else(|| get("FileVersion"))
-            // Some compilers write "1, 2, 0, 3".
-            .and_then(|v| Field::new(v.replace(", ", "."), Source::FileDetails));
+            // Some compilers write "1, 2, 0, 3" or "1,2,0,3".
+            .and_then(|v| Field::new(v.replace(", ", ".").replace(',', "."), Source::FileDetails));
     }
 }
 

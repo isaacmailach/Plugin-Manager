@@ -1,6 +1,7 @@
 import { ComboBox, ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Label, Paragraph, Title, Icon, Btn, IconBtn, Toggle, Chip, Field, Card } from "theme.slint";
 import { Api, PluginRow } from "types.slint";
+import { VendorPicker } from "vendors.slint";
 
 component HeaderCell inherits Rectangle {
     in property <string> text;
@@ -25,14 +26,28 @@ component HeaderCell inherits Rectangle {
 
 component Row inherits Rectangle {
     in property <PluginRow> item;
-    in property <bool> selected;
     in property <bool> narrow;
+    callback picked();
+    property <bool> ctrl;
+    property <bool> shift;
     height: 48px;
-    background: selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    background: item.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
     accessible-role: list-item;
     accessible-label: item.name;
+    accessible-item-selectable: true;
+    accessible-item-selected: item.selected;
+    accessible-action-default => { Api.select(root.item.path, false, false); }
     touch := TouchArea {
-        clicked => { Api.select(root.item.path); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.ctrl = e.modifiers.control;
+                root.shift = e.modifiers.shift;
+            }
+        }
+        clicked => {
+            root.picked();
+            Api.select(root.item.path, root.ctrl, root.shift);
+        }
     }
     HorizontalLayout {
         padding-left: 24px;
@@ -190,6 +205,12 @@ component DetailsPanel inherits Rectangle {
                     }
                 }
 
+                if !root.editing: Label {
+                    text: "Ctrl+click or Shift+click to select more";
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+
                 if Api.details.problem != "": Rectangle {
                     border-radius: 8px;
                     background: Theme.bad-back;
@@ -214,10 +235,67 @@ component DetailsPanel inherits Rectangle {
     }
 }
 
+component GroupPanel inherits Rectangle {
+    width: 320px;
+    background: Theme.surface;
+    Rectangle { x: 0; width: 1px; background: Theme.line; }
+    VerticalLayout {
+        padding: 20px;
+        padding-right: 12px;
+        spacing: 16px;
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                text: Api.group.count + " plugins selected";
+                font-size: 17px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            IconBtn {
+                icon: @image-url("../assets/close.svg");
+                label: "Clear selection";
+                clicked => { Api.close-details(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Btn {
+                text: "Enable";
+                enabled: Api.group.can-enable;
+                clicked => { Api.set-selected(true); }
+            }
+            Btn {
+                text: "Disable";
+                enabled: Api.group.can-disable;
+                clicked => { Api.set-selected(false); }
+            }
+        }
+        if Api.group.locked > 0: HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: "Repair " + Api.group.locked + " locked";
+                clicked => { Api.repair-selected(); }
+            }
+        }
+        Paragraph { font-size: 12px; text: "Enabling and disabling waits until you choose Apply changes."; }
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                alignment: start;
+                padding-right: 10px;
+                Paragraph { text: Api.group.names; color: Theme.text; }
+            }
+        }
+    }
+}
+
 export component PluginsPage inherits Rectangle {
     // Measured from the window, because measuring the list itself would be circular.
     in property <length> available;
-    property <bool> narrow: available - (Api.has-details ? 320px : 0px) < 780px;
+    property <bool> narrow: available - (Api.group.count > 0 ? 320px : 0px) < 780px;
 
     HorizontalLayout {
         VerticalLayout {
@@ -250,20 +328,15 @@ export component PluginsPage inherits Rectangle {
                         min-width: 140px;
                         icon: @image-url("../assets/search.svg");
                         placeholder: "Search plugins";
-                        edited(t) => { Api.filter(t, status.current-index, vendor.current-value); }
+                        edited(t) => { Api.filter(t, status.current-index); }
                     }
                     status := ComboBox {
                         width: 150px;
                         height: 32px;
                         model: ["All plugins", "Enabled", "Disabled", "Locked", "Changed"];
-                        selected => { Api.filter(search.text, self.current-index, vendor.current-value); }
+                        selected => { Api.filter(search.text, self.current-index); }
                     }
-                    vendor := ComboBox {
-                        width: 180px;
-                        height: 32px;
-                        model: Api.vendors;
-                        selected => { Api.filter(search.text, status.current-index, self.current-value); }
-                    }
+                    VendorPicker { width: 190px; }
                 }
             }
             Rectangle {
@@ -281,15 +354,27 @@ export component PluginsPage inherits Rectangle {
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
             }
-            Rectangle {
+            // Has the keyboard after a plugin is clicked.
+            list-keys := FocusScope {
                 vertical-stretch: 1;
+                key-pressed(e) => {
+                    if (e.modifiers.control && (e.text == "a" || e.text == "A")) {
+                        Api.select-all();
+                        return accept;
+                    }
+                    if (e.text == Key.Escape) {
+                        Api.close-details();
+                        return accept;
+                    }
+                    reject
+                }
                 if Api.plugins.length > 0: ListView {
                     width: 100%;
                     height: 100%;
                     for entry in Api.plugins: Row {
                         item: entry;
                         narrow: root.narrow;
-                        selected: Api.has-details && Api.details.path == entry.path;
+                        picked => { list-keys.focus(); }
                     }
                 }
                 if Api.plugins.length == 0 && Api.busy == "": VerticalLayout {
@@ -325,6 +410,7 @@ export component PluginsPage inherits Rectangle {
                 }
             }
         }
-        if Api.has-details: DetailsPanel { }
+        if Api.group.count == 1: DetailsPanel { }
+        if Api.group.count > 1: GroupPanel { }
     }
 }

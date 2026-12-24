@@ -28,6 +28,8 @@ pub enum Source {
     Manifest,
     /// Who signed the plugin.
     Signature,
+    /// The folder it was installed in, when that matches a known manufacturer.
+    Folder,
     /// Text found inside the plugin file. Usually right, but not guaranteed.
     FileText,
     /// Typed in by the user.
@@ -41,6 +43,7 @@ impl Source {
             Source::FileDetails => "from the file's details",
             Source::Manifest => "from the plugin's own files",
             Source::Signature => "from its digital signature",
+            Source::Folder => "from the folder it's in",
             Source::FileText => "found in the plugin file",
             Source::Manual => "entered by you",
         }

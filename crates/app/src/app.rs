@@ -1,6 +1,7 @@
 //! Connects the interface to the core. Slow work runs on another thread, so the window
 //! never freezes; everything else happens here on the main thread.
 
+use crate::selection::Selection;
 use crate::{Api, App, Ask, view};
 use futures_channel::oneshot;
 use pm_core::elevate;
@@ -28,10 +29,12 @@ pub struct State {
     pub issues: Vec<FolderIssue>,
     /// Plugins whose switch has been flipped but not applied.
     pub pending: HashSet<PathBuf>,
-    pub selected: Option<PathBuf>,
+    pub selection: Selection,
     pub search: String,
     pub status: i32,
+    /// The manufacturer filter. An empty name finds plugins without one.
     pub vendor: Option<String>,
+    pub vendor_search: String,
     pub sort: (i32, bool),
     pub permissions_supported: bool,
     answer: Option<oneshot::Sender<bool>>,
@@ -48,10 +51,11 @@ impl State {
             original: HashMap::new(),
             issues: Vec::new(),
             pending: HashSet::new(),
-            selected: None,
+            selection: Selection::default(),
             search: String::new(),
             status: 0,
             vendor: None,
+            vendor_search: String::new(),
             sort: (1, false),
             permissions_supported: cfg!(windows),
             answer: None,
@@ -81,9 +85,18 @@ impl State {
         self.apply_edits();
         let known: HashSet<&PathBuf> = self.plugins.iter().map(|p| &p.path).collect();
         self.pending.retain(|p| known.contains(p));
-        if self.selected.as_ref().is_some_and(|p| !known.contains(p)) {
-            self.selected = None;
-        }
+        // A plugin that was just enabled or disabled has moved, but should stay selected.
+        let still: Vec<PathBuf> = self
+            .plugins
+            .iter()
+            .filter(|p| {
+                self.selection.contains(&p.path)
+                    || matches!(toggle(&p.path, &p.root, p.enabled), Some(Op::Move { to, .. })
+                        if self.selection.contains(&to) && !known.contains(&to))
+            })
+            .map(|p| p.path.clone())
+            .collect();
+        self.selection.replace(still);
     }
 
     fn apply_edits(&mut self) {
@@ -93,6 +106,40 @@ impl State {
                 edit.apply(&mut p.meta);
             }
         }
+    }
+
+    pub fn will_be_enabled(&self, p: &Plugin) -> bool {
+        p.enabled != self.pending.contains(&p.path)
+    }
+
+    /// Marks plugins to become enabled or disabled when changes are applied.
+    fn plan(&mut self, paths: &[PathBuf], enable: bool) {
+        for p in self.plugins.iter().filter(|p| paths.contains(&p.path)) {
+            if p.enabled == enable {
+                self.pending.remove(&p.path);
+            } else {
+                self.pending.insert(p.path.clone());
+            }
+        }
+    }
+
+    fn selected_paths(&self) -> Vec<PathBuf> {
+        self.plugins.iter().map(|p| &p.path).filter(|p| self.selection.contains(p)).cloned().collect()
+    }
+
+    fn shown_paths(&self) -> Vec<PathBuf> {
+        self.visible().iter().map(|p| p.path.clone()).collect()
+    }
+
+    /// Drops choices that no longer fit what's on screen.
+    fn tidy(&mut self) {
+        if let Some(v) = &self.vendor
+            && !self.plugins.iter().any(|p| view::text(&p.meta.vendor) == *v)
+        {
+            self.vendor = None;
+        }
+        let shown = self.shown_paths();
+        self.selection.keep_shown(&shown);
     }
 
     /// The plugins to show, filtered and sorted.
@@ -168,12 +215,8 @@ impl Ctx {
     }
 
     fn refresh(&self) {
-        self.api(|api| {
-            if view::refresh_vendors(&api, &self.state.borrow()) {
-                self.state.borrow_mut().vendor = None;
-            }
-            view::refresh(&api, &self.state.borrow());
-        });
+        self.state.borrow_mut().tidy();
+        self.api(|api| view::refresh(&api, &self.state.borrow()));
     }
 
     fn say(&self, text: impl Into<String>, bad: bool) {
@@ -453,13 +496,28 @@ pub fn run() -> Result<(), slint::PlatformError> {
     api.on_rescan(move || c.spawn(|c| async move { c.rescan().await }));
 
     let c = ctx.clone();
-    api.on_filter(move |search, status, vendor| {
+    api.on_filter(move |search, status| {
         {
             let mut s = c.state.borrow_mut();
             s.search = search.into();
             s.status = status;
-            s.vendor = (vendor != view::ALL_VENDORS).then(|| vendor.into());
         }
+        c.refresh();
+    });
+
+    let c = ctx.clone();
+    api.on_search_vendors(move |text| {
+        c.state.borrow_mut().vendor_search = text.into();
+        c.refresh();
+    });
+
+    let c = ctx.clone();
+    api.on_pick_vendor(move |kind, name| {
+        c.state.borrow_mut().vendor = match kind {
+            0 => None,
+            1 => Some(String::new()),
+            _ => Some(name.into()),
+        };
         c.refresh();
     });
 
@@ -473,14 +531,48 @@ pub fn run() -> Result<(), slint::PlatformError> {
     });
 
     let c = ctx.clone();
-    api.on_select(move |path| {
-        c.state.borrow_mut().selected = Some(PathBuf::from(path.as_str()));
+    api.on_select(move |path, ctrl, shift| {
+        {
+            let mut s = c.state.borrow_mut();
+            let shown = s.shown_paths();
+            s.selection.click(Path::new(path.as_str()), ctrl, shift, &shown);
+        }
         c.refresh();
     });
 
     let c = ctx.clone();
+    api.on_select_all(move || {
+        {
+            let mut s = c.state.borrow_mut();
+            let shown = s.shown_paths();
+            s.selection.replace(shown);
+        }
+        c.refresh();
+    });
+
+    let c = ctx.clone();
+    api.on_set_selected(move |enable| {
+        {
+            let mut s = c.state.borrow_mut();
+            let paths = s.selected_paths();
+            s.plan(&paths, enable);
+        }
+        c.refresh();
+    });
+
+    let c = ctx.clone();
+    api.on_repair_selected(move || {
+        let locked: Vec<PathBuf> = {
+            let s = c.state.borrow();
+            let chosen = s.plugins.iter().filter(|p| s.selection.contains(&p.path));
+            chosen.filter(|p| p.perm.needs_repair()).map(|p| p.path.clone()).collect()
+        };
+        c.spawn(|c| async move { c.repair(locked).await });
+    });
+
+    let c = ctx.clone();
     api.on_close_details(move || {
-        c.state.borrow_mut().selected = None;
+        c.state.borrow_mut().selection.clear();
         c.refresh();
     });
 
@@ -489,9 +581,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
         {
             let mut s = c.state.borrow_mut();
             let path = PathBuf::from(path.as_str());
-            if !s.pending.remove(&path) {
-                s.pending.insert(path);
-            }
+            let Some(enable) = s.find(&path).map(|p| !s.will_be_enabled(p)) else { return };
+            // A switch on one of several selected plugins sets them all.
+            let paths = if s.selection.len() > 1 && s.selection.contains(&path) {
+                s.selected_paths()
+            } else {
+                vec![path]
+            };
+            s.plan(&paths, enable);
         }
         c.refresh();
     });
