@@ -348,12 +348,7 @@ fn details(p: &Plugin) -> Details {
         subtitle: format!("{}, {}", p.format.label(), if p.enabled { "enabled" } else { "disabled" }).into(),
         lines: model(lines),
         contains: m.contains.join(", ").into(),
-        is_vst3: p.format == Format::Vst3,
         problem: problem.into(),
-        edit_name: p.name().into(),
-        edit_vendor: text(&m.vendor).into(),
-        edit_category: category(p).into(),
-        edit_vst: text(&m.sdk_version).into(),
     }
 }
 

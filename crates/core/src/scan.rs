@@ -60,13 +60,15 @@ pub fn count(folders: &[PluginFolder]) -> usize {
 
 /// Many installers use a folder named after the maker, such as `VST3/Acme`. That only counts
 /// when another plugin names the same maker, because people also sort plugins into folders of
-/// their own. The other plugin's full spelling is used, so "Acme" joins "Acme, Inc.".
+/// their own. The other plugin's full spelling is used, so "Acme" joins "Acme, Inc.". A name
+/// from a copyright notice is replaced too, as it's often spelled differently.
 fn fill_vendors_from_folders(plugins: &mut [Plugin]) {
     let words = |s: &str| -> Vec<String> {
         s.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
     };
+    let unsure = |p: &Plugin| p.meta.vendor.as_ref().is_none_or(|v| v.source == Source::Copyright);
     let mut known: BTreeMap<String, usize> = BTreeMap::new();
-    for vendor in plugins.iter().filter_map(|p| p.meta.vendor.as_ref()) {
+    for vendor in plugins.iter().filter(|p| !unsure(p)).filter_map(|p| p.meta.vendor.as_ref()) {
         *known.entry(vendor.value.clone()).or_default() += 1;
     }
     // The most common spelling comes first.
@@ -74,7 +76,7 @@ fn fill_vendors_from_folders(plugins: &mut [Plugin]) {
         known.into_iter().map(|(name, n)| (name.clone(), words(&name), n)).collect();
     known.sort_by_key(|k| std::cmp::Reverse(k.2));
 
-    for p in plugins.iter_mut().filter(|p| p.meta.vendor.is_none()) {
+    for p in plugins.iter_mut().filter(|p| unsure(p)) {
         let base = if p.enabled { p.root.clone() } else { disabled_root(&p.root) };
         let inside = p.path.parent().and_then(|d| d.strip_prefix(&base).ok());
         let Some(folder) = inside.and_then(|d| d.components().next()) else { continue };

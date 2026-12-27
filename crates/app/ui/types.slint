@@ -43,12 +43,7 @@ export struct Details {
     subtitle: string,
     lines: [InfoLine],
     contains: string,
-    is-vst3: bool,
     problem: string,    // blank when permissions are fine
-    edit-name: string,
-    edit-vendor: string,
-    edit-category: string,
-    edit-vst: string,
 }
 
 export struct RepairRow {
@@ -145,7 +140,6 @@ export global Api {
     callback apply();
     callback discard();
     callback show-in-folder(string);
-    callback save-edit(string, string, string, string, string);
     callback repair(string);
     callback repair-all(bool); // true for locked plugins, false for ones with their own permissions
     callback fix-folder(string);

@@ -1,5 +1,6 @@
 use crate::format::Format;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,12 +33,12 @@ pub enum Source {
     Manifest,
     /// Who signed the plugin.
     Signature,
+    /// Whoever its copyright notice names.
+    Copyright,
     /// The folder it was installed in, when that matches a known manufacturer.
     Folder,
     /// Text found inside the plugin file. Usually right, but not guaranteed.
     FileText,
-    /// Typed in by the user.
-    Manual,
 }
 
 impl Source {
@@ -48,9 +49,9 @@ impl Source {
             Source::FileDetails => "from the file's details",
             Source::Manifest => "from the plugin's own files",
             Source::Signature => "from its digital signature",
+            Source::Copyright => "from its copyright notice",
             Source::Folder => "from the folder it's in",
             Source::FileText => "found in the plugin file",
-            Source::Manual => "entered by you",
         }
     }
 }
@@ -66,6 +67,12 @@ impl Field {
         let value = value.into().trim().to_string();
         (!value.is_empty()).then_some(Field { value, source })
     }
+}
+
+/// The value they all share. For a group of plugins, only that describes the whole group.
+pub fn agreed(values: impl IntoIterator<Item = String>, source: Source) -> Option<Field> {
+    let all: BTreeSet<String> = values.into_iter().collect();
+    if all.len() == 1 { Field::new(all.into_iter().next()?, source) } else { None }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

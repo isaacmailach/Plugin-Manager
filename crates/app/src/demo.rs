@@ -60,7 +60,6 @@ pub fn fill(s: &mut State) {
             perm,
         })
         .collect();
-    s.original = s.plugins.iter().map(|p| (p.path.clone(), p.meta.clone())).collect();
     s.issues = vec![FolderIssue {
         path: root.clone(),
         summary: "Everyone can change or replace your plugins without an administrator's approval.".into(),

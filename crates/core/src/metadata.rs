@@ -1,13 +1,15 @@
 //! Reads plugin details from files, without ever loading a plugin.
 //!
-//! Order of trust: the format's own description (`moduleinfo.json` for VST3), then file details, then other information files that
-//! came with the plugin, then the digital signature, then text in the plugin file.
+//! Order of trust: the format's own description (such as `moduleinfo.json` for VST3), then file
+//! details, then other information files that came with the plugin, then the digital signature,
+//! then text in the plugin file. A copyright notice is the last resort for the manufacturer.
 //! Anything ambiguous is left blank; a blank is better than a wrong answer.
 
+use crate::clap;
 use crate::format::Format;
 use crate::lv2;
 use crate::manifest;
-use crate::model::{Field, Metadata, Source};
+use crate::model::{Field, Metadata, Source, agreed};
 use crate::names::{self, NameSearch};
 use crate::signature;
 use crate::store::MetaCache;
@@ -80,9 +82,14 @@ pub fn read(plugin: &Path) -> Metadata {
     if let Some(binary) = binary_of(plugin) {
         let stem = plugin.file_stem().unwrap_or_default().to_string_lossy();
         let extra = manifest::read(plugin, &stem);
+        if format == Some(Format::Clap)
+            && let Ok(map) = FileMap::open(&binary)
+        {
+            clap::read(map.as_ref(), &mut meta);
+        }
         let search = (meta.name.is_none() && names::is_technical(&stem))
             .then(|| NameSearch::new(&stem, extra.names));
-        read_binary(&binary, &mut meta, search);
+        let text_version = read_binary(&binary, &mut meta, search);
         if format != Some(Format::Vst3) {
             // Other formats can contain a VST3 version, but aren't one.
             meta.sdk_version = None;
@@ -94,8 +101,9 @@ pub fn read(plugin: &Path) -> Metadata {
         };
         fill(&mut meta.vendor, extra.vendor);
         fill(&mut meta.version, extra.version);
+        meta.version = meta.version.take().or(text_version);
         if meta.vendor.is_none() {
-            meta.vendor = read_signer(&binary);
+            meta.vendor = read_signer(&binary).or_else(|| read_copyright(plugin, &binary));
         }
     }
     meta
@@ -206,11 +214,7 @@ fn read_audio_units(units: &[plist::Value], meta: &mut Metadata) {
             (maker.trim().into(), plugin.trim().into())
         })
     };
-    let agreed = |values: Vec<String>| -> String {
-        let all: BTreeSet<String> = values.into_iter().collect();
-        if all.len() == 1 { all.into_iter().next().unwrap_or_default() } else { String::new() }
-    };
-    meta.vendor = Field::new(agreed(full.iter().map(|n| split(n).0).collect()), Source::Description);
+    meta.vendor = agreed(full.iter().map(|n| split(n).0), Source::Description);
     let category = |unit: &plist::Value| match get(unit, "type").as_str() {
         "aumu" => "Instrument",
         "aufx" | "aumf" => "Fx",
@@ -218,27 +222,29 @@ fn read_audio_units(units: &[plist::Value], meta: &mut Metadata) {
         "augn" => "Generator",
         _ => "",
     };
-    meta.category =
-        Field::new(agreed(units.iter().map(|u| category(u).to_string()).collect()), Source::Description);
+    meta.category = agreed(units.iter().map(|u| category(u).to_string()), Source::Description);
     match full.as_slice() {
         [one] => meta.name = Field::new(split(one).1, Source::Description),
         many => meta.contains = many.iter().map(|n| split(n).1).collect(),
     }
 }
 
-fn read_binary(path: &Path, meta: &mut Metadata, mut name: Option<NameSearch>) {
-    let Ok(map) = FileMap::open(path) else { return };
+/// Returns the version found in the plugin's text, which every other source should beat.
+fn read_binary(path: &Path, meta: &mut Metadata, mut name: Option<NameSearch>) -> Option<Field> {
+    let map = FileMap::open(path).ok()?;
     let bytes: &[u8] = map.as_ref();
     read_windows_details(bytes, meta, &mut name);
 
     if name.is_none() && meta.sdk_version.is_some() && (meta.category.is_some() || !meta.contains.is_empty()) {
-        return;
+        return None;
     }
     let mut versions = BTreeSet::new();
     let mut categories = BTreeSet::new();
+    let mut nearby = Nearby::default();
     for chunk in text_sections(bytes) {
         find_sdk_versions(chunk, &mut versions);
         find_categories(chunk, &mut categories);
+        nearby.search(chunk);
         if let Some(name) = &mut name {
             name.search(chunk);
         }
@@ -254,8 +260,10 @@ fn read_binary(path: &Path, meta: &mut Metadata, mut name: Option<NameSearch>) {
         meta.sdk_version = only(versions).and_then(|v| Field::new(v, Source::FileText));
     }
     if meta.category.is_none() && meta.contains.is_empty() {
-        meta.category = only(categories).and_then(|v| Field::new(v, Source::FileText));
+        let found = if nearby.categories.is_empty() { categories } else { nearby.categories };
+        meta.category = only(found).and_then(|v| Field::new(v, Source::FileText));
     }
+    only(nearby.versions).and_then(|v| Field::new(v, Source::FileText))
 }
 
 fn read_windows_details(bytes: &[u8], meta: &mut Metadata, name: &mut Option<NameSearch>) {
@@ -289,7 +297,14 @@ fn read_windows_details(bytes: &[u8], meta: &mut Metadata, name: &mut Option<Nam
         meta.version = get("ProductVersion")
             .or_else(|| get("FileVersion"))
             // Some compilers write "1, 2, 0, 3" or "1,2,0,3".
-            .and_then(|v| Field::new(v.replace(", ", ".").replace(',', "."), Source::FileDetails));
+            .map(|v| v.replace(", ", ".").replace(',', "."))
+            // Windows also keeps the version as four numbers, which can be there without the text.
+            .or_else(|| {
+                let v = info.fixed()?.dwProductVersion;
+                let v = [v.Major, v.Minor, v.Patch, v.Build];
+                (v != [0; 4]).then(|| v.map(|n| n.to_string()).join("."))
+            })
+            .and_then(|v| Field::new(v, Source::FileDetails));
     }
 }
 
@@ -298,6 +313,45 @@ fn read_signer(path: &Path) -> Option<Field> {
     let pe = pelite::PeFile::from_bytes(map.as_ref()).ok()?;
     let name = signature::signer(pe.security().ok()?.certificate_data())?;
     Field::new(name, Source::Signature)
+}
+
+/// The copyright notice in the Windows details or a Mac `Info.plist`.
+fn read_copyright(plugin: &Path, binary: &Path) -> Option<Field> {
+    let windows = || {
+        let map = FileMap::open(binary).ok()?;
+        let info = pelite::PeFile::from_bytes(map.as_ref()).ok()?.resources().ok()?.version_info().ok()?;
+        let all = info.file_info().strings;
+        all.values().filter_map(|t| t.get("LegalCopyright").cloned()).min()
+    };
+    let mac = || {
+        let file = plist::Value::from_file(plugin.join("Contents/Info.plist")).ok()?;
+        Some(file.as_dictionary()?.get("NSHumanReadableCopyright")?.as_string()?.to_string())
+    };
+    Field::new(copyright_holder(&windows().or_else(mac)?)?, Source::Copyright)
+}
+
+/// "Copyright (c) 2015-2018 Acme Audio. All rights reserved." names "Acme Audio". Anything
+/// that isn't laid out like that is left alone.
+fn copyright_holder(notice: &str) -> Option<String> {
+    let notice = notice.replace("(c)", "©").replace("(C)", "©").replace('©', " © ").replace('\0', " ");
+    let mut words: Vec<&str> = notice.split_whitespace().collect();
+    let rights = words.windows(3).position(|w| w.join(" ").to_lowercase().starts_with("all rights reserved"));
+    words.truncate(rights.unwrap_or(words.len()));
+
+    // Years may be written as "2015", "2015," or "2015-2018".
+    let year = |w: &str| {
+        let mut parts = w.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).peekable();
+        parts.peek().is_none() || parts.all(|p| p.len() == 4 && p.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mark = |w: &str| w == "©" || w.trim_end_matches(':').eq_ignore_ascii_case("copyright");
+    if !words.first().is_some_and(|w| mark(w)) {
+        return None;
+    }
+    let start = words.iter().position(|w| !mark(w) && !year(w) && !w.eq_ignore_ascii_case("by"))?;
+    let end = words.iter().rposition(|w| !mark(w) && !year(w))?;
+    let name = words.get(start..=end)?.join(" ").trim_end_matches(['.', ',', ';']).to_string();
+    let plain = name.chars().all(|c| c.is_alphanumeric() || " -+&'.,".contains(c));
+    (plain && name.len() <= 60).then_some(name)
 }
 
 fn text_sections(bytes: &[u8]) -> Vec<&[u8]> {
@@ -364,6 +418,46 @@ fn find_categories(data: &[u8], out: &mut BTreeSet<String>) {
     }
 }
 
+/// A VST3 plugin describes itself in one place in its code, so the texts it uses there tend to
+/// be stored together. One of them is always the same: the name of the class for effects and
+/// instruments. Text close to it can be trusted where the same text elsewhere can't.
+#[derive(Default)]
+struct Nearby {
+    categories: BTreeSet<String>,
+    versions: BTreeSet<String>,
+}
+
+impl Nearby {
+    const MARK: &[u8] = b"Audio Module Class\0";
+    const REACH: usize = 256;
+
+    fn search(&mut self, data: &[u8]) {
+        for at in memmem::find_iter(data, Self::MARK) {
+            let area = &data[at.saturating_sub(Self::REACH)..data.len().min(at + Self::MARK.len() + Self::REACH)];
+            // The first and last pieces may be cut off.
+            let mut pieces = area.split(|b| *b == 0).skip(1).peekable();
+            while let Some(piece) = pieces.next() {
+                let Ok(text) = std::str::from_utf8(piece) else { continue };
+                if pieces.peek().is_none() {
+                    break;
+                }
+                let parts: Vec<&str> = text.split('|').collect();
+                if (parts.contains(&"Fx") || parts.contains(&"Instrument"))
+                    && parts.iter().all(|p| KNOWN_CATEGORIES.contains(p))
+                {
+                    self.categories.insert(text.to_string());
+                }
+                let numbers: Vec<&str> = text.split('.').collect();
+                if (3..=4).contains(&numbers.len())
+                    && numbers.iter().all(|n| (1..=5).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+                {
+                    self.versions.insert(text.to_string());
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +501,38 @@ mod tests {
         find_categories(data, &mut c);
         assert_eq!(v.into_iter().collect::<Vec<_>>(), ["3.6.14"]);
         assert_eq!(c.into_iter().collect::<Vec<_>>(), ["Fx|Dynamics"]);
+    }
+
+    #[test]
+    fn text_beside_the_class_name_settles_it() {
+        let far = "x".repeat(400);
+        let own = "\0Fx\x001.4.2\0Audio Module Class\0Comp\0";
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.vst3");
+        fs::write(&file, format!("\0Fx|EQ\0Fx|Reverb\09.9.9\0{far}{own}{far}\0")).unwrap();
+        let m = read(&file);
+        assert_eq!(m.category, Field::new("Fx", Source::FileText));
+        assert_eq!(m.version, Field::new("1.4.2", Source::FileText));
+        // Several plugins in one file each have their own.
+        fs::write(&file, format!("\0Fx|EQ\0{own}")).unwrap();
+        assert!(read(&file).category.is_none());
+    }
+
+    #[test]
+    fn copyright_notices_name_their_owner() {
+        for (notice, owner) in [
+            ("Copyright (C) 2015-2018 Acme DSP, LLC. All rights reserved.", Some("Acme DSP, LLC")),
+            ("© Acme Audio 2021", Some("Acme Audio")),
+            ("Copyright © 2020 by Jo Smith", Some("Jo Smith")),
+            ("(c) 2019, 2020 Müller & Söhne", Some("Müller & Söhne")),
+            ("Copyright ©2016-2019, Studio 42 Ltd.", Some("Studio 42 Ltd")),
+            ("Copyright (C) 2010", None),
+            ("Copyright (C) 2020 TODO: <Company name>", None),
+            ("Made with care", None),
+            ("", None),
+        ] {
+            assert_eq!(copyright_holder(notice).as_deref(), owner, "{notice}");
+        }
     }
 
     #[test]
