@@ -32,13 +32,18 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-release-${{ hashFiles('Cargo.lock') }}
+          key: windows-release-${{ hashFiles('Cargo.lock', '.cargo/config.toml') }}
           restore-keys: windows-release-
       # Tests use the same build as the download, so everything is compiled only once.
       - name: Test
         run: cargo test --workspace --release --locked
       - name: Build
         run: cargo build --release --locked
+      - name: Check that it runs on a PC without Microsoft's C++ runtime
+        shell: pwsh
+        run: |
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$pwd\target\release\plugin-manager.exe"))
+          if ($text -match '(VCRUNTIME|MSVCP)\d+\w*\.dll') { throw "The app needs $($Matches[0]), which some PCs don't have" }
       - name: Open the app with a locked plugin installed
         shell: pwsh
         run: |
