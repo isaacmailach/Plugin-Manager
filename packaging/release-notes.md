@@ -11,5 +11,6 @@ The app isn't signed, so Windows and Mac may warn you the first time you open it
 
 **Fixed in this version**
 - The Windows app now starts on PCs that don't have Microsoft's C++ runtime (`VCRUNTIME140.dll`).
+- Locked LV2 plugins are no longer missing from the list.
 
 The Mac and Linux versions pass their tests but haven't been tried with real plugins on a studio computer.
