@@ -8,8 +8,8 @@ use pm_core::elevate;
 use pm_core::folders;
 use pm_core::ops::{Op, OpResult, toggle};
 use pm_core::scan::{self, ScanResult, scan};
-use pm_core::store::{ExtraFolder, HistoryEntry, Override, Overrides, Settings, Store, now, override_key};
-use pm_core::{FolderIssue, FolderKind, Format, Metadata, PermStatus, Plugin, PluginFolder};
+use pm_core::store::{ExtraFolder, HistoryEntry, Settings, Store, now};
+use pm_core::{FolderIssue, FolderKind, Format, PermStatus, Plugin, PluginFolder};
 use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -21,11 +21,8 @@ use std::rc::Rc;
 pub struct State {
     pub store: Store,
     pub settings: Settings,
-    pub overrides: Overrides,
     pub history: Vec<HistoryEntry>,
     pub plugins: Vec<Plugin>,
-    /// What each plugin says about itself, before your edits.
-    pub original: HashMap<PathBuf, Metadata>,
     pub issues: Vec<FolderIssue>,
     /// Plugins whose switch has been flipped but not applied.
     pub pending: HashSet<PathBuf>,
@@ -55,11 +52,9 @@ impl State {
     fn new(store: Store) -> State {
         State {
             settings: store.settings(),
-            overrides: store.overrides(),
             history: store.history(),
             store,
             plugins: Vec::new(),
-            original: HashMap::new(),
             issues: Vec::new(),
             pending: HashSet::new(),
             selection: Selection::default(),
@@ -99,10 +94,8 @@ impl State {
     }
 
     fn take_scan(&mut self, result: ScanResult) {
-        self.original = result.plugins.iter().map(|p| (p.path.clone(), p.meta.clone())).collect();
         self.plugins = result.plugins;
         self.issues = result.folder_issues;
-        self.apply_edits();
         let known: HashSet<&PathBuf> = self.plugins.iter().map(|p| &p.path).collect();
         self.pending.retain(|p| known.contains(p));
         // A plugin that was just enabled or disabled has moved, but should stay selected.
@@ -117,15 +110,6 @@ impl State {
             .map(|p| p.path.clone())
             .collect();
         self.selection.replace(still);
-    }
-
-    fn apply_edits(&mut self) {
-        for p in &mut self.plugins {
-            p.meta = self.original.get(&p.path).cloned().unwrap_or_default();
-            if let Some(edit) = self.overrides.get(&override_key(&p.file_name())) {
-                edit.apply(&mut p.meta);
-            }
-        }
     }
 
     pub fn will_be_enabled(&self, p: &Plugin) -> bool {
@@ -756,37 +740,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
         if let Some(tx) = tx {
             let _ = tx.send(yes);
         }
-    });
-
-    let c = ctx.clone();
-    api.on_save_edit(move |path, name, vendor, category, vst| {
-        let saved = {
-            let mut s = c.state.borrow_mut();
-            let path = PathBuf::from(path.as_str());
-            let Some(plugin) = s.find(&path).cloned() else { return };
-            let original = Plugin { meta: s.original.get(&path).cloned().unwrap_or_default(), ..plugin };
-            // Only keep what differs, so later plugin updates still show through.
-            let keep = |new: slint::SharedString, old: String| {
-                let new = new.trim();
-                if new == old { String::new() } else { new.to_string() }
-            };
-            let edit = Override {
-                name: keep(name, original.name()),
-                vendor: keep(vendor, view::text(&original.meta.vendor)),
-                category: keep(category, view::category(&original)),
-                sdk_version: keep(vst, view::text(&original.meta.sdk_version)),
-            };
-            let key = override_key(&original.file_name());
-            if edit.is_empty() {
-                s.overrides.remove(&key);
-            } else {
-                s.overrides.insert(key, edit);
-            }
-            s.apply_edits();
-            s.store.save_overrides(&s.overrides)
-        };
-        c.check(saved);
-        c.refresh();
     });
 
     let c = ctx.clone();

@@ -1,8 +1,7 @@
-//! Settings, your own edits, the undo history and the metadata cache, saved as JSON.
+//! Settings, the undo history and the metadata cache, saved as JSON.
 
 use crate::format::Format;
 use crate::metadata::CacheEntry;
-use crate::model::{Field, Metadata, Source};
 use crate::ops::Op;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
@@ -11,12 +10,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type MetaCache = BTreeMap<String, CacheEntry>;
-/// Keyed by plugin file name, so edits survive disabling and reinstalling.
-pub type Overrides = BTreeMap<String, Override>;
 
 const HISTORY_LIMIT: usize = 200;
 /// Bump this when metadata reading improves, so old results are read again.
-const CACHE_FILE: &str = "metadata-cache-6.json";
+const CACHE_FILE: &str = "metadata-cache-7.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,38 +31,6 @@ pub struct Settings {
 pub struct ExtraFolder {
     pub format: Format,
     pub path: PathBuf,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Override {
-    pub name: String,
-    pub vendor: String,
-    pub category: String,
-    pub sdk_version: String,
-}
-
-impl Override {
-    pub fn is_empty(&self) -> bool {
-        *self == Override::default()
-    }
-
-    pub fn apply(&self, meta: &mut Metadata) {
-        for (text, field) in [
-            (&self.name, &mut meta.name),
-            (&self.vendor, &mut meta.vendor),
-            (&self.category, &mut meta.category),
-            (&self.sdk_version, &mut meta.sdk_version),
-        ] {
-            if let Some(f) = Field::new(text.as_str(), Source::Manual) {
-                *field = Some(f);
-            }
-        }
-    }
-}
-
-pub fn override_key(file_name: &str) -> String {
-    file_name.to_lowercase()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -129,12 +94,6 @@ impl Store {
     }
     pub fn save_settings(&self, v: &Settings) -> Result<(), String> {
         self.save("settings.json", v)
-    }
-    pub fn overrides(&self) -> Overrides {
-        self.load("edits.json")
-    }
-    pub fn save_overrides(&self, v: &Overrides) -> Result<(), String> {
-        self.save("edits.json", v)
     }
     pub fn cache(&self) -> MetaCache {
         self.load(CACHE_FILE)

@@ -100,18 +100,7 @@ component Row inherits Rectangle {
     }
 }
 
-component EditBox inherits VerticalLayout {
-    in property <string> label;
-    in-out property <string> text <=> f.text;
-    spacing: 4px;
-    Label { text: root.label; font-size: 12px; color: Theme.muted; }
-    f := Field { }
-}
-
 component DetailsPanel inherits Rectangle {
-    property <bool> editing;
-    property <string> shown: Api.details.path;
-    changed shown => { editing = false; }
     width: 320px;
     background: Theme.surface;
     Rectangle { x: 0; width: 1px; background: Theme.line; }
@@ -152,7 +141,7 @@ component DetailsPanel inherits Rectangle {
                 padding-right: 14px;
                 spacing: 16px;
 
-                if !root.editing: VerticalLayout {
+                VerticalLayout {
                     spacing: 12px;
                     for line in Api.details.lines: VerticalLayout {
                         spacing: 1px;
@@ -164,7 +153,6 @@ component DetailsPanel inherits Rectangle {
                             // Paths have few spaces to break at.
                             wrap: line.label == "File" ? TextWrap.char-wrap : TextWrap.word-wrap;
                         }
-                        if line.source != "": Label { text: line.source; font-size: 11px; color: Theme.muted; }
                     }
                     if Api.details.contains != "": VerticalLayout {
                         spacing: 1px;
@@ -172,45 +160,18 @@ component DetailsPanel inherits Rectangle {
                         Paragraph { text: Api.details.contains; color: Theme.text; }
                     }
                 }
-                if !root.editing: HorizontalLayout {
+                HorizontalLayout {
                     alignment: start;
                     spacing: 8px;
-                    Btn { text: "Edit details"; clicked => { root.editing = true; } }
                     Btn {
                         text: "Show in folder";
                         clicked => { Api.show-in-folder(Api.details.path); }
                     }
                 }
 
-                if root.editing: VerticalLayout {
-                    spacing: 12px;
-                    name := EditBox { label: "Name"; text: Api.details.edit-name; }
-                    vendor := EditBox { label: "Manufacturer"; text: Api.details.edit-vendor; }
-                    category := EditBox { label: "Category"; text: Api.details.edit-category; }
-                    vst := EditBox { label: "VST version"; text: Api.details.edit-vst; visible: Api.details.is-vst3; }
-                    Paragraph {
-                        font-size: 12px;
-                        text: "Saved in this app only. Clear a box to go back to what the plugin says.";
-                    }
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: 8px;
-                        Btn {
-                            text: "Save";
-                            primary: true;
-                            clicked => {
-                                Api.save-edit(Api.details.path, name.text, vendor.text, category.text, vst.text);
-                                root.editing = false;
-                            }
-                        }
-                        Btn { text: "Cancel"; clicked => { root.editing = false; } }
-                    }
-                }
-
-                if !root.editing: Label {
-                    text: "Ctrl+click or Shift+click to select more";
+                Paragraph {
+                    text: "Ctrl+click or Shift+click to select multiple plugins";
                     font-size: 12px;
-                    color: Theme.muted;
                 }
 
                 if Api.details.problem != "": Rectangle {

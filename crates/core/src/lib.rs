@@ -3,6 +3,7 @@
 //! Rule that must never be broken: this crate only *reads* plugin files. It never
 //! loads or runs them, which is what keeps licence pop-ups (iLok and others) away.
 
+pub mod clap;
 pub mod elevate;
 pub mod folders;
 pub mod format;

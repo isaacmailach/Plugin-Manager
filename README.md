@@ -16,7 +16,7 @@ VST2 won't be supported. You choose which formats to scan the first time the app
 ## What it does
 
 - **Lists your plugins** with manufacturer, category, version and VST version, where the plugin gives them.
-  You can fill in the gaps yourself.
+  It all comes from the plugin files, so there's nothing to fill in.
 - **Enables and disables plugins** one at a time or in groups (Ctrl+click, Shift+click or Ctrl+A), by moving them to a folder such as `VST3_DISABLED` beside the real one. AAX uses Pro Tools' own `Plug-Ins (Unused)` folder.
 - **Finds and repairs locked plugins** (Windows): ones that only work for the account that installed them.
 - **Undoes** any of its changes from the History page.
@@ -28,14 +28,15 @@ It runs as a normal user, and asks for approval or a password only when a change
 
 For each detail, the first source that has it wins. They run from the format's own standard to the least certain:
 
-1. The format's own description: `moduleinfo.json` for VST3, the `.ttl` files for LV2, `Info.plist` for Audio Units
+1. The format's own description: `moduleinfo.json` for VST3, the `.ttl` files for LV2, `Info.plist` for Audio Units, and the table inside a CLAP plugin
 2. The Windows details you see under Properties > Details
 3. Another information file in the plugin's folder, if it refers to the plugin by its file name
 4. The digital signature (manufacturer only)
-5. Text inside the plugin file (name, category and VST version)
+5. Text inside the plugin file (name, category, version and VST version)
 6. The folder it's in, if another plugin names the same manufacturer (manufacturer only)
+7. The copyright notice in the file's details (manufacturer only)
 
-Your own edits replace any of these. Nothing here is specific to a manufacturer, and anything not found is left blank.
+Nothing here is specific to a manufacturer, and anything not found is left blank.
 
 ## Get it
 
@@ -64,13 +65,14 @@ On Linux you also need `libfontconfig1-dev` and `libxkbcommon-dev`.
 | `crates/core` | Everything the app does, with no interface code |
 | `crates/core/src/format.rs` | The formats and their folders on each system |
 | `crates/core/src/metadata.rs` | Reading plugin details without loading plugins |
+| `crates/core/src/clap.rs`, `lv2.rs` | The same for the formats with their own kind of description |
 | `crates/core/src/ops.rs` | The only changes the app can make to your files, and how each is reversed |
 | `crates/core/src/perms/rules.rs` | How it decides whether permissions are faulty |
 | `crates/core/src/elevate.rs` | The administrator step |
 | `crates/app/ui` | How the interface looks ([Slint](https://slint.dev) files) |
 | `crates/app/src` | Connects the interface to the core |
 
-Settings, edits, undo history and saved permissions are in `%LOCALAPPDATA%\Plugin Manager\data` on Windows.
+Settings, undo history and saved permissions are in `%LOCALAPPDATA%\Plugin Manager\data` on Windows.
 
 ## Next
 
