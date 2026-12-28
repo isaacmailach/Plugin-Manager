@@ -11,15 +11,15 @@ use std::process::Command;
 
 fn icacls(path: &Path, args: &[&str]) {
     let out = Command::new("icacls").arg(path).args(args).output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-/// Leaves only Windows itself and an account that isn't the one running the test.
+/// Leaves only Windows itself and Guests, which the account running the test isn't in.
 /// The test account is an administrator, so that group is left out too.
 fn shut_out(path: &Path) {
     let inherit = if path.is_dir() { "(OI)(CI)" } else { "" };
     let system = format!("*S-1-5-18:{inherit}F");
-    let other = format!("*S-1-5-21-1-2-3-1001:{inherit}F");
+    let other = format!("*S-1-5-32-546:{inherit}F");
     icacls(path, &["/inheritance:r", "/grant:r", &system, &other]);
 }
 
