@@ -6,7 +6,7 @@ use oxttl::TurtleParser;
 use oxrdf::{NamedOrBlankNode, Term};
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, ErrorKind, Read};
 use std::path::Path;
 
 /// Stands in for the plugin's folder, so that file names in it become full addresses.
@@ -120,7 +120,11 @@ fn category(lv2: &str) -> Option<&'static str> {
 }
 
 /// Folders ending in `.lv2` can also hold presets or parts of LV2 itself.
+/// One that can't be opened counts, or a locked plugin would be missing without a word.
 pub fn has_plugin(bundle: &Path) -> bool {
+    if File::open(bundle.join("manifest.ttl")).is_err_and(|e| e.kind() == ErrorKind::PermissionDenied) {
+        return true;
+    }
     let mut facts = Facts::default();
     facts.load(bundle, "manifest.ttl");
     !facts.plugins().is_empty()

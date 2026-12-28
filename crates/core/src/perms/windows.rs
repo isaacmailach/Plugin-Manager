@@ -298,7 +298,7 @@ fn contents(path: &Path) -> Result<Vec<(PathBuf, bool)>, walkdir::Error> {
 }
 
 pub fn check_plugin(path: &Path) -> PermStatus {
-    let unreadable = || PermStatus::Locked("This account isn't allowed to open it.".into());
+    let unreadable = || PermStatus::Locked("This account isn't allowed to open it, so some details are missing.".into());
     let Ok(items) = contents(path) else { return unreadable() };
     let mut custom = false;
     for (item, runs) in items {

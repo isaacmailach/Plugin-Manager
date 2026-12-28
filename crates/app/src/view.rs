@@ -331,7 +331,7 @@ fn details(p: &Plugin) -> Details {
     // Only worth mentioning when something is wrong.
     let problem = match &p.perm {
         PermStatus::Locked(why) => {
-            format!("{why} Other accounts can't, unless their DAW runs as administrator.")
+            format!("{why} Without access, a DAW can only load it when run as administrator.")
         }
         _ => String::new(),
     };
