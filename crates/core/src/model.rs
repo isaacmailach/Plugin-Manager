@@ -20,7 +20,7 @@ pub struct PluginFolder {
     pub format: Format,
 }
 
-/// Where a piece of metadata came from, so the app can be honest about it.
+/// Where a piece of metadata came from, which decides what may replace it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Source {
     /// `moduleinfo.json`, written by the manufacturer for exactly this purpose.
@@ -39,21 +39,6 @@ pub enum Source {
     Folder,
     /// Text found inside the plugin file. Usually right, but not guaranteed.
     FileText,
-}
-
-impl Source {
-    pub fn label(self) -> &'static str {
-        match self {
-            Source::ModuleInfo => "from the plugin's module info",
-            Source::Description => "from the plugin's own description",
-            Source::FileDetails => "from the file's details",
-            Source::Manifest => "from the plugin's own files",
-            Source::Signature => "from its digital signature",
-            Source::Copyright => "from its copyright notice",
-            Source::Folder => "from the folder it's in",
-            Source::FileText => "found in the plugin file",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

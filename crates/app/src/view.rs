@@ -5,7 +5,7 @@ use crate::{Api, Details, FolderRow, FormatRow, HistoryRow, Group, InfoLine, Iss
 use chrono::{Local, TimeZone};
 use pm_core::format::is_32bit_folder;
 use pm_core::ops::Op;
-use pm_core::{Field, FolderKind, Format, PermStatus, Plugin, Source, pretty_category};
+use pm_core::{Field, FolderKind, Format, PermStatus, Plugin, pretty_category};
 use slint::{Model, ModelRc, SharedString, VecModel};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -314,26 +314,19 @@ fn when(seconds: u64) -> String {
 }
 
 fn details(p: &Plugin) -> Details {
-    let line = |label: &str, value: String, field: &Option<Field>| InfoLine {
-        label: label.into(),
-        value: value.into(),
-        source: field.as_ref().map_or("", |f| f.source.label()).into(),
-    };
+    let line = |label: &str, value: String| InfoLine { label: label.into(), value: value.into() };
     let m = &p.meta;
     let mut lines = vec![
-        line("Manufacturer", text(&m.vendor), &m.vendor),
-        line("Category", category(p), &m.category),
-        line("Plugin version", text(&m.version), &m.version),
-        line("File", p.path.display().to_string(), &None),
+        line("Manufacturer", text(&m.vendor)),
+        line("Category", category(p)),
+        line("Plugin version", text(&m.version)),
+        line("File", p.path.display().to_string()),
     ];
     if p.format == Format::Vst3 {
-        lines.insert(3, line("VST version", text(&m.sdk_version), &m.sdk_version));
+        lines.insert(3, line("VST version", text(&m.sdk_version)));
     }
     if !m.contains.is_empty() && m.category.is_none() {
         lines.remove(1);
-    }
-    if m.name.as_ref().is_some_and(|n| n.source == Source::FileText) {
-        lines.insert(0, line("Name", p.name(), &m.name));
     }
     // Only worth mentioning when something is wrong.
     let problem = match &p.perm {
