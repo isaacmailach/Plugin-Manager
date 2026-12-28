@@ -1,0 +1,4 @@
+# Build Microsoft's C++ runtime into the app. Otherwise it won't start on a Windows PC that
+# doesn't already have VCRUNTIME140.dll, and winget would reject it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
