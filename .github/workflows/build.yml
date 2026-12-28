@@ -67,6 +67,8 @@ jobs:
           $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { throw "no Inno Setup" } }
+          # The build cache can bring back an earlier version's installer.
+          if (Test-Path target\installer) { Remove-Item target\installer -Recurse }
           & $iscc /Q "/DVersion=$version" packaging\windows.iss
           if ($LASTEXITCODE) { throw "The installer couldn't be made" }
           $setup = Get-Item target\installer\*.exe
