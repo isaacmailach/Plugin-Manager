@@ -169,10 +169,9 @@ component DetailsPanel inherits Rectangle {
                     }
                 }
 
-                Label {
-                    text: "Ctrl+click or Shift+click to select more";
+                Paragraph {
+                    text: "Ctrl+click or Shift+click to select multiple plugins";
                     font-size: 12px;
-                    color: Theme.muted;
                 }
 
                 if Api.details.problem != "": Rectangle {
