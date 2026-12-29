@@ -1,7 +1,7 @@
-import { Palette } from "std-widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, Scroll, TextButton, AccentButton, IconButton, Choice, Group, Popup, Dialog, Notice } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Fade, Popup, Dialog, Notice } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -135,11 +135,13 @@ export component App inherits Window {
                 border-radius: Theme.radius-group;
                 border-width: 1px;
                 border-color: Theme.line;
-                Scroll {
+                ScrollView {
                     x: 1px;
                     y: 1px;
                     width: parent.width - 2px;
                     height: parent.height - 2px;
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: items.preferred-height - 2px;
                     items := VerticalLayout {
                         width: parent.width;
                         padding: Theme.inset;
@@ -161,7 +163,7 @@ export component App inherits Window {
             }
         }
 
-        if Api.busy != "": Rectangle {
+        if Api.busy != "": Fade {
             background: #00000080;
             TouchArea { mouse-cursor: wait; }
             Popup {
@@ -171,7 +173,7 @@ export component App inherits Window {
                     padding-left: Theme.dialog-margin;
                     padding-right: Theme.dialog-margin;
                     spacing: Theme.margin;
-                    // The one thing that moves: it shows the app is working.
+                    // Keeps turning to show the app is working.
                     Icon {
                         glyph: Icons.loader;
                         color: Theme.accent;

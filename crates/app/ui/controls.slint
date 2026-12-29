@@ -1,4 +1,3 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Glyph, Icons } from "icons.slint";
 
@@ -226,6 +225,15 @@ export component MenuRow inherits Rectangle {
     }
 }
 
+// Fades in when it appears. It goes away at once.
+export component Fade inherits Rectangle {
+    in property <bool> at-once;     // no fade
+    property <float> shown: 0;
+    animate shown { duration: Theme.quick; easing: ease-out; }
+    opacity: at-once ? 1 : shown;
+    init => { root.shown = 1; }
+}
+
 // The surface of dialogs and menus.
 export component Popup inherits Rectangle {
     background: Theme.panel;
@@ -357,6 +365,7 @@ export component Toggle inherits Rectangle {
     height: Theme.switch-height;
     border-radius: self.height / 2;
     background: on ? Theme.accent : Theme.off;
+    animate background { duration: Theme.quick; }
     accessible-role: switch;
     accessible-label: label;
     accessible-checkable: true;
@@ -388,6 +397,7 @@ export component Toggle inherits Rectangle {
         height: 12px;
         border-radius: 6px;
         background: root.on ? Theme.on-accent : Theme.off-knob;
+        animate x { duration: Theme.quick; easing: ease-out; }
     }
     TouchArea { clicked => { root.toggled(); } }
 }
@@ -473,7 +483,7 @@ export component SearchField inherits Rectangle {
 }
 
 // Darkens the window and shows a title with content below it.
-export component Dialog inherits Rectangle {
+export component Dialog inherits Fade {
     in property <string> title;
     in property <bool> closable: true;
     in property <color> shade: #00000080;
@@ -534,53 +544,5 @@ export component Dialog inherits Rectangle {
             height: 0;
             changed has-focus => { if (self.has-focus) { root.refocus(); } }
         }
-    }
-}
-
-// Shows how far a list is scrolled, and drags it. Slint's own one animates.
-export component ScrollBar inherits TouchArea {
-    in property <length> page;
-    in property <length> content;
-    in-out property <length> position;      // 0 at the top, negative below
-    property <length> most: max(0px, content - page);
-    property <length> track: root.height - 2 * Theme.leading;
-    property <length> from;
-    width: Theme.inset;
-    visible: most > 0px;
-    pointer-event(e) => {
-        if (e.kind == PointerEventKind.down) { root.from = root.position; }
-    }
-    moved => {
-        if (self.pressed) {
-            root.position = clamp(root.from - (self.mouse-y - self.pressed-y) * (root.most / (root.track - thumb.height)), -root.most, 0px);
-        }
-    }
-    thumb := Rectangle {
-        x: root.width - self.width - Theme.leading;
-        y: Theme.leading + (root.track - self.height) * (-root.position / max(1px, root.most));
-        width: 4px;
-        height: max(24px, root.track * (root.page / max(1px, root.content)));
-        border-radius: 2px;
-        background: root.has-hover || root.pressed ? Theme.dim : Theme.off;
-    }
-}
-
-// Content that scrolls when it doesn't fit.
-export component Scroll inherits Rectangle {
-    vertical-stretch: 1;
-    horizontal-stretch: 1;
-    view := ScrollView {
-        width: 100%;
-        height: 100%;
-        vertical-scrollbar-policy: always-off;
-        horizontal-scrollbar-policy: always-off;
-        @children
-    }
-    ScrollBar {
-        x: parent.width - self.width;
-        height: 100%;
-        page: view.visible-height;
-        content: view.content-height;
-        position <=> view.content-y;
     }
 }

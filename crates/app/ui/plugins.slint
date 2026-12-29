@@ -1,7 +1,7 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Scroll, ScrollBar, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField } from "controls.slint";
 import { Api, PluginRow } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
@@ -154,7 +154,9 @@ component Panel inherits Rectangle {
                 }
             }
         }
-        Scroll {
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: always-off;
             VerticalLayout {
                 alignment: start;
                 padding-right: Theme.edge;
@@ -348,25 +350,15 @@ export component PluginsPage inherits Rectangle {
                             }
                             reject
                         }
-                        if Api.plugins.length > 0: Rectangle {
+                        if Api.plugins.length > 0: ListView {
                             width: 100%;
                             height: 100%;
-                            list := ListView {
-                                vertical-scrollbar-policy: always-off;
-                                for entry in Api.plugins: Row {
-                                    item: entry;
-                                    show-vendor: root.show-vendor;
-                                    show-category: root.show-category;
-                                    show-vst: root.show-vst;
-                                    picked => { list-keys.focus(); }
-                                }
-                            }
-                            ScrollBar {
-                                x: parent.width - self.width;
-                                height: 100%;
-                                page: list.visible-height;
-                                content: list.content-height;
-                                position <=> list.content-y;
+                            for entry in Api.plugins: Row {
+                                item: entry;
+                                show-vendor: root.show-vendor;
+                                show-category: root.show-category;
+                                show-vst: root.show-vst;
+                                picked => { list-keys.focus(); }
                             }
                         }
                         if Api.plugins.length == 0 && Api.busy == "": Label {
