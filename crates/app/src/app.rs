@@ -6,7 +6,8 @@ use crate::{Api, App, Ask, view};
 use futures_channel::oneshot;
 use pm_core::elevate;
 use pm_core::folders;
-use pm_core::ops::{Op, OpResult, toggle};
+use pm_core::ops::{Op, OpResult, toggle, toggle_replacing};
+use pm_core::recycle;
 use pm_core::scan::{self, ScanResult, scan};
 use pm_core::store::{ExtraFolder, HistoryEntry, Settings, Store, now};
 use pm_core::{FolderIssue, FolderKind, Format, PermStatus, Plugin, PluginFolder};
@@ -24,6 +25,8 @@ pub struct State {
     pub history: Vec<HistoryEntry>,
     pub plugins: Vec<Plugin>,
     pub issues: Vec<FolderIssue>,
+    /// For plugins with an enabled and a disabled copy, where the other one is.
+    pub copies: HashMap<PathBuf, PathBuf>,
     /// Plugins whose switch has been flipped but not applied.
     pub pending: HashSet<PathBuf>,
     pub selection: Selection,
@@ -56,6 +59,7 @@ impl State {
             store,
             plugins: Vec::new(),
             issues: Vec::new(),
+            copies: HashMap::new(),
             pending: HashSet::new(),
             selection: Selection::default(),
             search: String::new(),
@@ -96,6 +100,7 @@ impl State {
     fn take_scan(&mut self, result: ScanResult) {
         self.plugins = result.plugins;
         self.issues = result.folder_issues;
+        self.copies = scan::copies(&self.plugins);
         let known: HashSet<&PathBuf> = self.plugins.iter().map(|p| &p.path).collect();
         self.pending.retain(|p| known.contains(p));
         // A plugin that was just enabled or disabled has moved, but should stay selected.
@@ -112,6 +117,18 @@ impl State {
         self.selection.replace(still);
     }
 
+    /// The plugin's other copy, if it has both an enabled and a disabled one.
+    pub fn other_copy(&self, p: &Plugin) -> Option<&Plugin> {
+        self.find(self.copies.get(&p.path)?)
+    }
+
+    /// Selected plugins whose other copy could go. Selecting both copies doesn't say which.
+    pub fn keepable(&self) -> Vec<PathBuf> {
+        let chosen = self.selected_paths();
+        let lone = |p: &PathBuf| self.copies.get(p).is_some_and(|c| !self.selection.contains(c));
+        chosen.into_iter().filter(lone).collect()
+    }
+
     pub fn will_be_enabled(&self, p: &Plugin) -> bool {
         p.enabled != self.pending.contains(&p.path)
     }
@@ -119,9 +136,15 @@ impl State {
     /// Marks plugins to become enabled or disabled when changes are applied.
     fn plan(&mut self, paths: &[PathBuf], enable: bool) {
         for p in self.plugins.iter().filter(|p| paths.contains(&p.path)) {
-            if p.enabled == enable {
+            let other = self.copies.get(&p.path);
+            // Enabling both copies means the enabled one stays, not that an old one replaces it.
+            let already = enable && other.is_some_and(|c| paths.contains(c));
+            if p.enabled == enable || already {
                 self.pending.remove(&p.path);
             } else {
+                if let Some(c) = other {
+                    self.pending.remove(c); // only one of them can end up there
+                }
                 self.pending.insert(p.path.clone());
             }
         }
@@ -159,7 +182,8 @@ impl State {
                 1 => p.enabled,
                 2 => !p.enabled,
                 3 => self.pending.contains(&p.path),
-                4 => p.perm.needs_repair(),
+                4 => self.copies.contains_key(&p.path),
+                5 => p.perm.needs_repair(),
                 _ => true,
             })
             .filter(|p| self.format.is_none_or(|f| p.format == f))
@@ -359,6 +383,13 @@ impl Ctx {
     }
 
     async fn apply(&self) {
+        let replacing: Vec<PathBuf> = {
+            let s = self.state.borrow();
+            s.pending.iter().filter(|p| s.copies.contains_key(*p)).cloned().collect()
+        };
+        if !self.confirm_removal(&replacing, true).await {
+            return;
+        }
         let (jobs, enabling) = {
             let s = self.state.borrow();
             let chosen: Vec<&Plugin> = s.plugins.iter().filter(|p| s.pending.contains(&p.path)).collect();
@@ -366,7 +397,13 @@ impl Ctx {
                 chosen.iter().filter(|p| !p.enabled).map(|p| p.name()).collect();
             let jobs = chosen
                 .iter()
-                .filter_map(|p| Some((p.name(), toggle(&p.path, &p.root, p.enabled)?)))
+                .filter_map(|p| {
+                    let op = match s.other_copy(p) {
+                        Some(other) => toggle_replacing(&p.path, &p.root, p.enabled, &other.path),
+                        None => toggle(&p.path, &p.root, p.enabled),
+                    };
+                    Some((p.name(), op?))
+                })
                 .collect::<Vec<_>>();
             (jobs, enabling)
         };
@@ -380,6 +417,72 @@ impl Ctx {
             }
         })
         .await;
+    }
+
+    /// Asks before the other copies of these plugins go to the Recycle Bin. `applying` is true
+    /// when that's part of enabling or disabling them.
+    async fn confirm_removal(&self, kept: &[PathBuf], applying: bool) -> bool {
+        let mut items: Vec<String> = {
+            let s = self.state.borrow();
+            let pairs = kept.iter().filter_map(|p| s.find(p)).filter_map(|p| Some((p, s.other_copy(p)?)));
+            pairs.map(|(p, other)| view::keeping(p, other, applying)).collect()
+        };
+        items.sort_by(|a, b| view::natural(a, b));
+        let title = match items.len() {
+            0 => return true,
+            1 => "Remove the other copy of this plugin?".to_string(),
+            n => format!("Remove the other copies of {n} plugins?"),
+        };
+        let undo = if recycle::CAN_RESTORE { " You can undo this from History." } else { "" };
+        let body = format!(
+            "{} an enabled and a disabled copy. The one you're not keeping goes to the {}.{undo} \
+             Close your DAW before you start.",
+            if items.len() == 1 { "This plugin has" } else { "These plugins have" },
+            recycle::NAME,
+        );
+        self.confirm(&title, &items.join("\n"), &body, if applying { "Apply changes" } else { "Remove" }).await
+    }
+
+    /// Keeps these plugins as they are, and removes their other copies.
+    async fn keep(&self, paths: Vec<PathBuf>) {
+        if !self.confirm_removal(&paths, false).await {
+            return;
+        }
+        let jobs: Vec<(String, Op)> = {
+            let s = self.state.borrow();
+            let pairs = paths.iter().filter_map(|p| s.find(p)).filter_map(|p| Some((p, s.other_copy(p)?)));
+            pairs
+                .map(|(p, other)| {
+                    let op = Op::Recycle { root: p.root.clone(), path: other.path.clone(), kept: p.path.clone() };
+                    (p.name(), op)
+                })
+                .collect()
+        };
+        self.change(jobs, |done| format!("Removed the other copy of {}", view::list(done))).await;
+    }
+
+    /// Saves the plugins in the table, as filtered and sorted there.
+    async fn export(&self) {
+        let (text, count) = {
+            let s = self.state.borrow();
+            let shown = s.visible();
+            (view::csv(&shown), shown.len())
+        };
+        let picked = rfd::AsyncFileDialog::new()
+            .set_title("Save the plugin list")
+            .set_file_name("Plugins.csv")
+            .add_filter("Spreadsheet (CSV)", &["csv"])
+            .save_file()
+            .await;
+        let Some(file) = picked else { return };
+        let path = file.path();
+        match std::fs::write(path, text) {
+            Ok(()) => self.say(
+                format!("Saved {} to {}.", view::count(count, "plugin", "plugins"), path.display()),
+                false,
+            ),
+            Err(e) => self.say(format!("Couldn't save the list. If it's open in another program, close it first. {e}"), true),
+        }
     }
 
     async fn repair(&self, paths: Vec<PathBuf>) {
@@ -713,6 +816,21 @@ pub fn run() -> Result<(), slint::PlatformError> {
     });
 
     let c = ctx.clone();
+    api.on_keep(move |path| {
+        let path = PathBuf::from(path.as_str());
+        c.spawn(|c| async move { c.keep(vec![path]).await });
+    });
+
+    let c = ctx.clone();
+    api.on_keep_selected(move || {
+        let paths = c.state.borrow().keepable();
+        c.spawn(|c| async move { c.keep(paths).await });
+    });
+
+    let c = ctx.clone();
+    api.on_export_list(move || c.spawn(|c| async move { c.export().await }));
+
+    let c = ctx.clone();
     api.on_repair_all(move |locked| {
         let all: Vec<PathBuf> = c
             .state
@@ -839,4 +957,55 @@ pub fn update_model<T: Clone + PartialEq + 'static>(model: slint::ModelRc<T>, ne
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pm_core::{Metadata, PluginFolder};
+
+    /// A plugin with an enabled and a disabled copy, and one with neither.
+    fn state() -> (State, PathBuf, PathBuf) {
+        let mut s = State::new(Store::at(std::env::temp_dir().join("plugin-manager-no-such-folder")));
+        let root = std::env::temp_dir().join("VST3");
+        let off = pm_core::folders::disabled_root(&root);
+        let folder = PluginFolder { path: root.clone(), kind: FolderKind::Shared, format: Format::Vst3 };
+        let add = |path: PathBuf, enabled| Plugin {
+            path,
+            format: folder.format,
+            root: folder.path.clone(),
+            folder_kind: folder.kind,
+            enabled,
+            meta: Metadata::default(),
+            perm: PermStatus::NotChecked,
+        };
+        let (on, other) = (root.join("A.vst3"), off.join("A.vst3"));
+        s.plugins = vec![add(on.clone(), true), add(other.clone(), false), add(off.join("B.vst3"), false)];
+        s.copies = scan::copies(&s.plugins);
+        (s, on, other)
+    }
+
+    #[test]
+    fn changing_everything_never_brings_back_an_old_copy() {
+        let (mut s, on, other) = state();
+        let all = s.shown_paths();
+        s.plan(&all, true);
+        assert!(!s.pending.contains(&other), "the enabled copy stays");
+        assert_eq!(s.pending.len(), 1, "B is enabled");
+        s.plan(&all, false);
+        assert_eq!(s.pending, HashSet::from([on.clone()]));
+        // Choosing the old copy on purpose takes the place of the earlier choice.
+        s.plan(std::slice::from_ref(&other), true);
+        assert_eq!(s.pending, HashSet::from([other.clone()]));
+        assert!(s.pending.is_disjoint(&HashSet::from([on])));
+    }
+
+    #[test]
+    fn selecting_both_copies_keeps_both() {
+        let (mut s, on, other) = state();
+        s.selection.replace([on.clone(), other]);
+        assert!(s.keepable().is_empty());
+        s.selection.replace([on.clone()]);
+        assert_eq!(s.keepable(), [on]);
+    }
 }

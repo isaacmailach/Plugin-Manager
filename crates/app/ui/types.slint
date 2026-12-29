@@ -10,6 +10,7 @@ export struct PluginRow {
     enabled: bool,      // what it will be once changes are applied
     changed: bool,      // waiting to be applied
     locked: bool,
+    copies: bool,       // has an enabled and a disabled copy
     bits32: bool,
     selected: bool,
 }
@@ -29,6 +30,7 @@ export struct Group {
     can-enable: bool,
     can-disable: bool,
     locked: int,
+    keepable: int,      // have another copy that could be removed
 }
 
 export struct InfoLine {
@@ -43,6 +45,7 @@ export struct Details {
     lines: [InfoLine],
     contains: string,
     problem: string,    // blank when permissions are fine
+    copy: string,       // about the other copy, or blank if there isn't one
 }
 
 export struct RepairRow {
@@ -140,6 +143,9 @@ export global Api {
     callback discard();
     callback show-in-folder(string);
     callback repair(string);
+    callback keep(string);      // and remove the other copy
+    callback keep-selected();
+    callback export-list();
     callback repair-all(bool); // true for locked plugins, false for ones with their own permissions
     callback fix-folder(string);
     callback undo(int);

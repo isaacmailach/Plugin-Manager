@@ -60,6 +60,15 @@ pub fn fill(s: &mut State) {
             perm,
         })
         .collect();
+    // An installer put these back after they were disabled.
+    for (name, version) in [("Glasswing EQ", "3.9.0"), ("Halftone Delay", "2.0.0")] {
+        let mut old = s.plugins.iter().find(|p| p.name() == name).unwrap().clone();
+        old.path = pm_core::folders::disabled_root(&root).join(old.file_name());
+        old.enabled = false;
+        old.meta.version = Field::new(version, Source::FileDetails);
+        s.plugins.push(old);
+    }
+    s.copies = pm_core::scan::copies(&s.plugins);
     s.issues = vec![FolderIssue {
         path: root.clone(),
         summary: "Everyone can change or replace your plugins without an administrator's approval.".into(),

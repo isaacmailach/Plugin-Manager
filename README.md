@@ -18,8 +18,10 @@ VST2 won't be supported. You choose which formats to scan the first time the app
 - **Lists your plugins** with manufacturer, category, version and VST version, where the plugin gives them.
   It all comes from the plugin files, so there's nothing to fill in.
 - **Enables and disables plugins** one at a time or in groups (Ctrl+click, Shift+click or Ctrl+A), by moving them to a folder such as `VST3_DISABLED` beside the real one. AAX uses Pro Tools' own `Plug-Ins (Unused)` folder.
+- **Sorts out plugins with two copies**, which happens when an installer puts back a plugin you disabled. You choose which copy to keep, and the other goes to the Recycle Bin.
+- **Exports the list** as a spreadsheet file (CSV), with whatever search and filters are on.
 - **Finds and repairs locked plugins** (Windows): ones that only work for the account that installed them.
-- **Undoes** any of its changes from the History page.
+- **Undoes** any of its changes from the History page. (On a Mac, a removed copy has to be dragged back from the Trash.)
 
 It reads plugin files but **never loads them**, so it can't trigger iLok or other licence pop-ups.
 It runs as a normal user, and asks for approval or a password only when a change needs it.

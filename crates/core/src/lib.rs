@@ -14,6 +14,7 @@ pub mod model;
 pub mod names;
 pub mod ops;
 pub mod perms;
+pub mod recycle;
 pub mod scan;
 pub mod signature;
 pub mod store;

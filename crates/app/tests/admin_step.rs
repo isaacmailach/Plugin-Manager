@@ -3,7 +3,7 @@
 #![cfg(windows)]
 
 use pm_core::elevate::run_as_admin;
-use pm_core::ops::{ErrorKind, Op, toggle};
+use pm_core::ops::{ErrorKind, Op, toggle, toggle_replacing};
 use pm_core::{FolderKind, PermStatus, perms};
 use std::path::Path;
 use std::process::Command;
@@ -50,4 +50,34 @@ fn administrator_step_moves_repairs_and_undoes() {
     assert!(status(&plugin).needs_repair());
 
     assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0, "job files left behind");
+}
+
+#[test]
+fn administrator_step_replaces_the_other_copy_and_undoes() {
+    let exe = Path::new(env!("CARGO_BIN_EXE_plugin-manager"));
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("Avid").join("Audio").join("Plug-Ins");
+    let off = pm_core::folders::disabled_root(&root);
+    let (new, old) = (root.join("Acme").join("A.aaxplugin"), off.join("A.aaxplugin"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&off).unwrap();
+    for folder in [&root, &off] {
+        icacls(folder, &["/grant", "*S-1-5-32-545:(OI)(CI)(RX)"]);
+    }
+    for (path, text) in [(&new, "new"), (&old, "old")] {
+        std::fs::create_dir_all(path.join("Contents")).unwrap();
+        std::fs::write(path.join("Contents").join("version"), text).unwrap();
+    }
+    let version = |p: &Path| std::fs::read_to_string(p.join("Contents").join("version")).unwrap_or_default();
+    let work = tmp.path().join("jobs");
+
+    let op = toggle_replacing(&new, &root, true, &old).unwrap();
+    let undo = run_as_admin(&[op], &work, exe).unwrap().remove(0).unwrap();
+    assert_eq!(version(&off.join("Acme").join("A.aaxplugin")), "new");
+    assert!(!new.exists() && !old.exists());
+
+    run_as_admin(&[undo], &work, exe).unwrap().remove(0).unwrap();
+    assert_eq!((version(&new).as_str(), version(&old).as_str()), ("new", "old"));
+    // Coming back from the Recycle Bin mustn't leave it locked to one account.
+    assert_eq!(perms::check_plugin(&old, &root, FolderKind::Custom), PermStatus::Ok);
 }

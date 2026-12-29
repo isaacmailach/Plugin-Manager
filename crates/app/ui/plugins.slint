@@ -83,6 +83,10 @@ component Row inherits Rectangle {
             alignment: center;
             Chip { text: "32-bit"; tint: Theme.muted; back: Theme.hover; }
         }
+        if root.item.copies: VerticalLayout {
+            alignment: center;
+            Chip { text: "2 copies"; tint: Theme.notice; back: Theme.notice-back; }
+        }
         if root.item.locked: VerticalLayout {
             alignment: center;
             Chip { text: "Locked"; }
@@ -174,6 +178,26 @@ component DetailsPanel inherits Rectangle {
                     font-size: 12px;
                 }
 
+                if Api.details.copy != "": Rectangle {
+                    border-radius: 8px;
+                    background: Theme.notice-back;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        Label { text: "2 copies"; font-weight: 600; color: Theme.notice; }
+                        Paragraph { text: Api.details.copy; font-size: 12px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            padding-top: 4px;
+                            Btn {
+                                text: "Keep only this copy";
+                                primary: true;
+                                clicked => { Api.keep(Api.details.path); }
+                            }
+                        }
+                    }
+                }
+
                 if Api.details.problem != "": Rectangle {
                     border-radius: 8px;
                     background: Theme.bad-back;
@@ -242,6 +266,13 @@ component GroupPanel inherits Rectangle {
                 clicked => { Api.repair-selected(); }
             }
         }
+        if Api.group.keepable > 0: HorizontalLayout {
+            alignment: start;
+            Btn {
+                text: Api.group.keepable == 1 ? "Remove 1 other copy" : "Remove " + Api.group.keepable + " other copies";
+                clicked => { Api.keep-selected(); }
+            }
+        }
         Paragraph { font-size: 12px; text: "Enabling and disabling waits until you choose Apply changes."; }
         ScrollView {
             vertical-stretch: 1;
@@ -279,6 +310,15 @@ export component PluginsPage inherits Rectangle {
                     }
                     VerticalLayout {
                         alignment: center;
+                        padding-right: 8px;
+                        Btn {
+                            text: "Export list";
+                            enabled: Api.plugins.length > 0;
+                            clicked => { Api.export-list(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
                         Btn {
                             text: "Rescan";
                             icon: @image-url("../assets/refresh.svg");
@@ -301,8 +341,8 @@ export component PluginsPage inherits Rectangle {
                         height: 32px;
                         // Plugins can only be locked on Windows.
                         model: Api.permissions-supported
-                            ? ["All plugins", "Enabled", "Disabled", "Changed", "Locked"]
-                            : ["All plugins", "Enabled", "Disabled", "Changed"];
+                            ? ["All plugins", "Enabled", "Disabled", "Changed", "Two copies", "Locked"]
+                            : ["All plugins", "Enabled", "Disabled", "Changed", "Two copies"];
                         selected => { Api.filter(search.text, self.current-index); }
                     }
                     if Api.many-formats: Dropdown {
