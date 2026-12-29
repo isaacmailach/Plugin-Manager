@@ -1,6 +1,6 @@
 //! Turns the app's state into the words and rows on screen.
 
-use crate::app::{State, update_model};
+use crate::app::{Keep, STATUSES, State, update_model};
 use crate::{Api, AskItem, Details, FolderRow, FormatRow, HistoryRow, Group, InfoLine, IssueRow, PluginRow, RepairRow, VendorRow};
 use chrono::{Local, TimeZone};
 use pm_core::format::is_32bit_folder;
@@ -85,8 +85,8 @@ pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
             v => format!("version {v} ({state}{note})"),
         }
     };
-    let (a, b) = (text(&kept.meta.version), text(&removed.meta.version));
-    let newer = !a.is_empty() && !b.is_empty() && natural(&b, &a) == Ordering::Greater;
+    let a = text(&kept.meta.version);
+    let newer = compare_versions(kept, removed) == Some(Ordering::Less);
     let keep = match (switching, a.is_empty()) {
         (false, _) => format!("Keep {}", say(kept, "")),
         (true, blank) => {
@@ -97,6 +97,49 @@ pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
     };
     let detail = format!("{keep}, remove {}", say(removed, if newer { ", newer" } else { "" }));
     AskItem { name: kept.name().into(), detail: detail.into() }
+}
+
+/// Whether the first is older or newer, or nothing if either version is missing.
+pub fn compare_versions(a: &Plugin, b: &Plugin) -> Option<Ordering> {
+    // "2.0" and "2.0.0" are the same version.
+    let short = |p: &Plugin| {
+        let mut v = text(&p.meta.version);
+        while let Some(rest) = v.strip_suffix(".0") {
+            v = rest.to_string();
+        }
+        v
+    };
+    let (a, b) = (short(a), short(b));
+    (!a.is_empty() && !b.is_empty()).then(|| natural(&a, &b))
+}
+
+/// What happens to each pair with the current choice.
+pub fn resolving(s: &State) -> Vec<AskItem> {
+    let mut items: Vec<AskItem> = s
+        .resolved()
+        .into_iter()
+        .map(|(kept, removed)| {
+            let mut item = keeping(kept, removed, false);
+            // One line each, so the dialog keeps its size when the choice changes.
+            if s.keep == Keep::Newer {
+                let version = |p: &Plugin| match text(&p.meta.version) {
+                    v if v.is_empty() => String::new(),
+                    v => format!(" ({v})"),
+                };
+                let why = match compare_versions(kept, removed) {
+                    None => "Version unknown".to_string(),
+                    Some(Ordering::Equal) => format!("Same version{}", version(kept)),
+                    Some(_) => return item,
+                };
+                let other = if why.starts_with("Same") { String::new() } else { version(removed) };
+                item.detail =
+                    format!("{why}, so keep the enabled copy and remove the disabled copy{other}").into();
+            }
+            item
+        })
+        .collect();
+    items.sort_by(|a, b| natural(&a.name, &b.name));
+    items
 }
 
 /// The plugin list as a spreadsheet file.
@@ -264,6 +307,12 @@ pub fn refresh(api: &Api, s: &State) {
         Some(name) => name,
     };
     api.set_vendor_label(label.into());
+    // Like the manufacturer menu's, these count every plugin, whatever the other filters are.
+    let statuses = (0..STATUSES).map(|i| s.plugins.iter().filter(|p| s.has_status(p, i)).count() as i32).collect();
+    if let Some(m) = update_model(api.get_status_counts(), statuses) {
+        api.set_status_counts(m);
+    }
+    api.set_resolvable(if s.status == 4 { s.shown_pairs().len() as i32 } else { 0 });
 
     let row = |p: &Plugin, detail: &str| RepairRow {
         path: p.path.to_string_lossy().as_ref().into(),
@@ -344,6 +393,11 @@ fn refresh_formats(api: &Api, s: &State) {
     options.extend(formats.iter().map(|f| SharedString::from(f.label())));
     if !api.get_format_options().iter().eq(options.iter().cloned()) {
         api.set_format_options(model(options));
+    }
+    let mut counts = vec![s.plugins.len() as i32];
+    counts.extend(formats.iter().map(|f| s.plugins.iter().filter(|p| p.format == *f).count() as i32));
+    if let Some(m) = update_model(api.get_format_counts(), counts) {
+        api.set_format_counts(m);
     }
     let index = s.format.and_then(|f| formats.iter().position(|x| *x == f)).map_or(0, |i| i + 1);
     api.set_format_index(index as i32);

@@ -28,6 +28,9 @@ pub struct State {
     pub issues: Vec<FolderIssue>,
     /// For plugins with an enabled and a disabled copy, where the other one is.
     pub copies: HashMap<PathBuf, PathBuf>,
+    /// While resolving duplicates: the enabled copy of each pair, and which copies to keep.
+    pub resolving: Vec<PathBuf>,
+    pub keep: Keep,
     /// Plugins whose switch has been flipped but not applied.
     pub pending: HashSet<PathBuf>,
     pub selection: Selection,
@@ -46,6 +49,29 @@ pub struct State {
     answer: Option<oneshot::Sender<bool>>,
 }
 
+/// Which copies stay when all duplicates are resolved at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    Newer,
+    Enabled,
+    Disabled,
+}
+
+impl Keep {
+    pub const ALL: [Keep; 3] = [Keep::Newer, Keep::Enabled, Keep::Disabled];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Keep::Newer => "Newer",
+            Keep::Enabled => "Enabled",
+            Keep::Disabled => "Disabled",
+        }
+    }
+}
+
+/// The filters in the first menu.
+pub const STATUSES: i32 = 6;
+
 #[derive(Default)]
 pub struct Choice {
     pub on: Vec<Format>,
@@ -61,6 +87,8 @@ impl State {
             plugins: Vec::new(),
             issues: Vec::new(),
             copies: HashMap::new(),
+            resolving: Vec::new(),
+            keep: Keep::Newer,
             pending: HashSet::new(),
             selection: Selection::default(),
             search: String::new(),
@@ -130,6 +158,46 @@ impl State {
         chosen.into_iter().filter(lone).collect()
     }
 
+    /// The enabled copy of each pair with a copy on show.
+    pub fn shown_pairs(&self) -> Vec<PathBuf> {
+        let on = |p: &&Plugin| if p.enabled { Some(p.path.clone()) } else { self.copies.get(&p.path).cloned() };
+        let mut seen = HashSet::new();
+        let shown = self.visible();
+        shown
+            .iter()
+            .filter(|p| self.copies.contains_key(&p.path))
+            .filter_map(on)
+            .filter(|path| seen.insert(path.clone()))
+            .collect()
+    }
+
+    /// The copies that stay, and those that go, with the current choice.
+    pub fn resolved(&self) -> Vec<(&Plugin, &Plugin)> {
+        let pairs = self.resolving.iter().filter_map(|p| self.find(p)).filter_map(|p| Some((p, self.other_copy(p)?)));
+        pairs
+            .map(|(on, off)| {
+                let keep_off = match self.keep {
+                    Keep::Newer => view::compare_versions(on, off) == Some(Ordering::Less),
+                    Keep::Enabled => false,
+                    Keep::Disabled => true,
+                };
+                if keep_off { (off, on) } else { (on, off) }
+            })
+            .collect()
+    }
+
+    /// Whether a plugin belongs under one of the filters in the first menu.
+    pub fn has_status(&self, p: &Plugin, status: i32) -> bool {
+        match status {
+            1 => p.enabled,
+            2 => !p.enabled,
+            3 => self.pending.contains(&p.path),
+            4 => self.copies.contains_key(&p.path),
+            5 => p.perm.needs_repair(),
+            _ => true,
+        }
+    }
+
     pub fn will_be_enabled(&self, p: &Plugin) -> bool {
         p.enabled != self.pending.contains(&p.path)
     }
@@ -179,14 +247,7 @@ impl State {
         let mut list: Vec<&Plugin> = self
             .plugins
             .iter()
-            .filter(|p| match self.status {
-                1 => p.enabled,
-                2 => !p.enabled,
-                3 => self.pending.contains(&p.path),
-                4 => self.copies.contains_key(&p.path),
-                5 => p.perm.needs_repair(),
-                _ => true,
-            })
+            .filter(|p| self.has_status(p, self.status))
             .filter(|p| self.format.is_none_or(|f| p.format == f))
             .filter(|p| self.vendor.as_deref().is_none_or(|v| view::text(&p.meta.vendor) == v))
             .filter(|p| {
@@ -437,22 +498,59 @@ impl Ctx {
             pairs.map(|(p, other)| view::keeping(p, other, applying)).collect()
         };
         items.sort_by(|a, b| view::natural(&a.name, &b.name));
-        let title = match items.len() {
-            0 => return true,
-            1 => "Remove duplicate plugin?".to_string(),
-            n => format!("Remove duplicates of {n} plugins?"),
-        };
-        let undo = if recycle::CAN_RESTORE { " and can be restored from History" } else { "" };
-        let what = if items.len() == 1 { "The removed copy is" } else { "Removed copies are" };
-        let body = format!("{what} moved to the {}{undo}.\nClose your DAW before continuing.", recycle::NAME);
+        if items.is_empty() {
+            return true;
+        }
+        let (title, body) = removal_text(items.len());
         self.confirm(&title, items, &body, if applying { "Apply changes" } else { "Remove" }).await
+    }
+
+    /// Lets the user choose which copy of every pair on show to keep, then removes the others.
+    async fn resolve(&self) {
+        let count = {
+            let mut s = self.state.borrow_mut();
+            s.resolving = s.shown_pairs();
+            s.keep = Keep::Newer;
+            s.resolving.len()
+        };
+        if count == 0 {
+            return;
+        }
+        let (title, body) = removal_text(count);
+        let options: Vec<slint::SharedString> = Keep::ALL.iter().map(|k| k.label().into()).collect();
+        self.api(|api| {
+            api.set_ask_choice(0);
+            api.set_ask_options(ModelRc::new(VecModel::from(options)));
+        });
+        let items = view::resolving(&self.state.borrow());
+        let yes = self.confirm(&title, items, &body, "Remove").await;
+        self.api(|api| api.set_ask_options(ModelRc::default()));
+        if yes {
+            let kept = self.state.borrow().resolved().iter().map(|(p, _)| p.path.clone()).collect();
+            self.remove_others(kept).await;
+        }
+    }
+
+    fn choose_kept(&self, index: i32) {
+        let Some(keep) = usize::try_from(index).ok().and_then(|i| Keep::ALL.get(i)) else { return };
+        self.state.borrow_mut().keep = *keep;
+        let items = view::resolving(&self.state.borrow());
+        self.api(|api| {
+            let mut ask = api.get_ask();
+            ask.items = ModelRc::new(VecModel::from(items));
+            api.set_ask(ask);
+            api.set_ask_choice(index);
+        });
     }
 
     /// Keeps these plugins as they are, and removes their other copies.
     async fn keep(&self, paths: Vec<PathBuf>) {
-        if !self.confirm_removal(&paths, false).await {
-            return;
+        if self.confirm_removal(&paths, false).await {
+            self.remove_others(paths).await;
         }
+    }
+
+    async fn remove_others(&self, paths: Vec<PathBuf>) {
         let jobs: Vec<(String, Op)> = {
             let s = self.state.borrow();
             let pairs = paths.iter().filter_map(|p| s.find(p)).filter_map(|p| Some((p, s.other_copy(p)?)));
@@ -656,6 +754,16 @@ impl Ctx {
     }
 }
 
+/// The title and text for removing this many duplicates.
+fn removal_text(count: usize) -> (String, String) {
+    let (title, what) = match count {
+        1 => ("Remove duplicate plugin?".to_string(), "The removed copy is"),
+        n => (format!("Remove duplicates of {n} plugins?"), "Removed copies are"),
+    };
+    let undo = if recycle::CAN_RESTORE { " and can be restored from History" } else { "" };
+    (title, format!("{what} moved to the {}{undo}.\nClose your DAW before continuing.", recycle::NAME))
+}
+
 fn format_at(id: i32) -> Option<Format> {
     Format::ALL.get(usize::try_from(id).ok()?).copied()
 }
@@ -833,6 +941,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
     });
 
     let c = ctx.clone();
+    api.on_resolve_duplicates(move || c.spawn(|c| async move { c.resolve().await }));
+
+    let c = ctx.clone();
+    api.on_choose_kept(move |index| c.choose_kept(index));
+
+    let c = ctx.clone();
     api.on_export_list(move || c.spawn(|c| async move { c.export().await }));
 
     let c = ctx.clone();
@@ -1004,6 +1118,31 @@ mod tests {
         s.plan(std::slice::from_ref(&other), true);
         assert_eq!(s.pending, HashSet::from([other.clone()]));
         assert!(s.pending.is_disjoint(&HashSet::from([on])));
+    }
+
+    #[test]
+    fn duplicates_are_resolved_by_the_choice() {
+        let (mut s, on, off) = state();
+        s.resolving = s.shown_pairs();
+        assert_eq!(s.resolving, [on.clone()], "one pair, listed once");
+        let mut kept = |keep, a: &str, b: &str| {
+            for (i, v) in [(0, a), (1, b)] {
+                s.plugins[i].meta.version = pm_core::Field::new(v, pm_core::Source::FileDetails);
+            }
+            s.keep = keep;
+            s.resolved()[0].0.path.clone()
+        };
+        assert_eq!(kept(Keep::Newer, "2.9", "2.10"), off);
+        assert_eq!(kept(Keep::Newer, "2.10", "2.9"), on);
+        // Without a newer one, the enabled copy stays.
+        for (a, b) in [("2.0", "2.0.0"), ("2.0", "2.0"), ("", "3.0"), ("1.0", ""), ("", "")] {
+            assert_eq!(kept(Keep::Newer, a, b), on, "{a:?} {b:?}");
+        }
+        assert_eq!(kept(Keep::Enabled, "1.0", "2.0"), on);
+        assert_eq!(kept(Keep::Disabled, "2.0", "1.0"), off);
+        // A pair hidden by a search is left alone.
+        s.search = "B".into();
+        assert!(s.shown_pairs().is_empty());
     }
 
     #[test]

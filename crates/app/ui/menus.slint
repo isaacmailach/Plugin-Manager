@@ -20,6 +20,7 @@ component Surround inherits Fade {
 // A menu for a short, fixed list.
 export component Dropdown inherits MenuButton {
     in property <[string]> model;
+    in property <[int]> counts;
     in-out property <int> current-index;
     callback selected();
     property <int> highlighted;
@@ -71,6 +72,7 @@ export component Dropdown inherits MenuButton {
                     padding: Theme.frame;
                     for item[i] in root.model: MenuRow {
                         text: item;
+                        note: root.counts[i];
                         chosen: i == root.current-index;
                         highlighted: root.moved && i == root.highlighted;
                         clicked => { root.choose(i); }

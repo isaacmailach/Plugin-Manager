@@ -303,12 +303,14 @@ export component PluginsPage inherits Rectangle {
                                 model: Api.permissions-supported
                                     ? ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates", "Locked"]
                                     : ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates"];
+                                counts: Api.status-counts;
                                 selected => { Api.filter(search.text, self.current-index); }
                             }
                             Divider { }
                             if Api.many-formats: Dropdown {
                                 name: "Format";
                                 model: Api.format-options;
+                                counts: Api.format-counts;
                                 current-index <=> Api.format-index;
                                 selected => { Api.filter-format(self.current-index); }
                             }
