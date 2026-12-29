@@ -24,6 +24,7 @@ export component Dropdown inherits MenuButton {
     callback selected();
     property <int> highlighted;
     text: model[current-index];
+    widest: model;
     clicked => {
         root.highlighted = root.current-index;
         popup.show();
@@ -81,6 +82,8 @@ export component VendorPicker inherits MenuButton {
     property <int> highlighted;
     name: "Manufacturer";
     text: Api.vendor-label;
+    // Longer names are cut short.
+    widest: ["All manufacturers"];
     clicked => {
         Api.search-vendors("");
         root.highlighted = 0;

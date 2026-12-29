@@ -164,14 +164,26 @@ export component Choice inherits Press {
 export component MenuButton inherits Press {
     in property <string> text;
     in property <string> name;
+    in property <[string]> widest;      // it's as wide as the longest of these, so it never changes width
     label: name;
     accessible-role: combobox;
     accessible-value: text;
     HorizontalLayout {
         padding-left: Theme.margin;
         padding-right: Theme.tight;
-        spacing: Theme.tight;
-        Label { horizontal-stretch: 1; text: root.text; }
+        spacing: Theme.tight + Theme.margin;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Label { vertical-stretch: 1; text: root.text; }
+            for option in root.widest: Text {
+                height: 0;
+                opacity: 0;
+                text: option;
+                font-size: Theme.font;
+                overflow: clip;
+                accessible-role: none;
+            }
+        }
         Icon { source: @image-url("../assets/icons/chevron-down.svg"); color: root.lit ? Theme.text : Theme.dim; }
     }
 }

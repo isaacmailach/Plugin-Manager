@@ -280,21 +280,21 @@ export component PluginsPage inherits Rectangle {
                         Group {
                             status := Dropdown {
                                 name: "Show";
-                                width: 106px;
                                 // Plugins can only be locked on Windows.
                                 model: Api.permissions-supported
                                     ? ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates", "Locked"]
                                     : ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates"];
                                 selected => { Api.filter(search.text, self.current-index); }
                             }
+                            Divider { }
                             if Api.many-formats: Dropdown {
                                 name: "Format";
-                                width: 112px;
                                 model: Api.format-options;
                                 current-index <=> Api.format-index;
                                 selected => { Api.filter-format(self.current-index); }
                             }
-                            VendorPicker { width: 152px; }
+                            if Api.many-formats: Divider { }
+                            VendorPicker { }
                         }
                     }
                     HorizontalLayout {
@@ -310,6 +310,12 @@ export component PluginsPage inherits Rectangle {
                         HeaderCell { width: Columns.version; text: "Version"; column: 4; }
                         if root.show-vst: HeaderCell { width: Columns.vst; text: "VST"; column: 5; }
                         HeaderCell { width: Columns.status; text: "Status"; column: 7; }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.edge;
+                        padding-right: Theme.edge;
+                        vertical-stretch: 0;
+                        Rule { }
                     }
                     // Has the keyboard after a plugin is clicked.
                     list-keys := FocusScope {
