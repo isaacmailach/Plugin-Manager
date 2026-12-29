@@ -54,7 +54,7 @@ export component Settings inherits Dialog {
                     spacing: Theme.rows;
                     Heading {
                         title: "Plugin formats and folders";
-                        note: "Disabled plugins are moved to a folder beside the original, where DAWs do not look.";
+                        note: "Disabled plugins are moved to a separate folder that DAWs do not scan.";
                     }
                     for format in Api.formats: Box {
                         SwitchRow {
