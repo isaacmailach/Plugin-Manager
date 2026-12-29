@@ -32,6 +32,15 @@ export component App inherits Window {
             // Closing a dialog removes whatever had focus, so take it back.
             if (!self.asking) { self.focus(); }
         }
+        property <bool> choosing: Api.choosing;
+        changed choosing => {
+            if (!self.choosing) { self.focus(); }
+        }
+        property <bool> busy: Api.busy != "";
+        changed busy => {
+            // The button that started it may be gone.
+            if (!self.busy && !root.settings && !Api.asking && !Api.choosing) { self.focus(); }
+        }
         property <bool> settings: root.settings;
         changed settings => {
             if (!self.settings) { self.focus(); }
@@ -41,6 +50,8 @@ export component App inherits Window {
                 Api.quit();
                 return accept;
             }
+            // Nothing can be pressed while the window is covered.
+            if (self.busy) { return accept; }
             reject
         }
 
@@ -86,7 +97,7 @@ export component App inherits Window {
                 background: Theme.panel;
                 HorizontalLayout {
                     padding-left: Theme.edge + Theme.inset;
-                    padding-right: Theme.edge + Theme.gap + 1px;
+                    padding-right: Theme.edge + Theme.frame;
                     padding-bottom: Theme.between;
                     Notice {
                         text: Api.message;
@@ -156,7 +167,7 @@ export component App inherits Window {
             TouchArea { mouse-cursor: wait; }
             Popup {
                 width: 340px;
-                height: 58px;
+                height: Theme.icon + 2 * Theme.dialog-margin;
                 HorizontalLayout {
                     padding-left: Theme.dialog-margin;
                     padding-right: Theme.dialog-margin;

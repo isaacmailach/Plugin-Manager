@@ -334,7 +334,9 @@ fn refresh_formats(api: &Api, s: &State) {
             folders: model(folder_rows(s, *format)),
         })
         .collect();
-    api.set_formats(model(rows));
+    if let Some(m) = update_model(api.get_formats(), rows) {
+        api.set_formats(m);
+    }
 
     let formats = s.formats();
     api.set_many_formats(formats.len() > 1);

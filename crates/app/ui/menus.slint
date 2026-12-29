@@ -37,11 +37,11 @@ export component Dropdown inherits MenuButton {
     }
 
     popup := PopupWindow {
-        x: -Theme.edge - Theme.gap - 1px;
+        x: -Theme.edge - Theme.frame;
         // Leaves a gap below the group's outline.
-        y: root.height + Theme.gap + 1px;
+        y: root.height + Theme.frame;
         width: 184px + 2 * Theme.edge;
-        height: root.model.length * Theme.row + 2 * (Theme.gap + 1px) + Theme.gap + Theme.edge;
+        height: root.model.length * Theme.row + 2 * Theme.frame + Theme.gap + Theme.edge;
         close-policy: PopupClosePolicy.close-on-click-outside;
 
         Surround {
@@ -64,7 +64,7 @@ export component Dropdown inherits MenuButton {
                     reject
                 }
                 VerticalLayout {
-                    padding: Theme.gap + 1px;
+                    padding: Theme.frame;
                     for item[i] in root.model: MenuRow {
                         text: item;
                         chosen: i == root.current-index;
@@ -98,8 +98,8 @@ export component VendorPicker inherits MenuButton {
     }
 
     popup := PopupWindow {
-        x: root.width - self.width + Theme.edge + Theme.gap + 1px;
-        y: root.height + Theme.gap + 1px;
+        x: root.width - self.width + Theme.edge + Theme.frame;
+        y: root.height + Theme.frame;
         width: 300px + 2 * Theme.edge;
         height: 380px;
         close-policy: PopupClosePolicy.close-on-click-outside;
@@ -129,7 +129,7 @@ export component VendorPicker inherits MenuButton {
                     reject
                 }
                 VerticalLayout {
-                    padding: Theme.gap + 1px;
+                    padding: Theme.frame;
                     spacing: Theme.gap;
                     search := SearchField {
                         placeholder: "Search manufacturers";

@@ -347,7 +347,7 @@ pub fn check_folder(path: &Path) -> Option<FolderIssue> {
         return None;
     }
     if v.from_parent {
-        summary.push("This comes from the folder above it, so it cannot be fixed here.".into());
+        summary.push("This comes from the folder above it, so it cannot be repaired here.".into());
     }
     Some(FolderIssue {
         path: path.to_path_buf(),

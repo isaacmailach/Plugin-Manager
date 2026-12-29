@@ -67,7 +67,7 @@ export component PermissionsPage inherits Page {
                 BoxRow {
                     title: issue.path;
                     detail: issue.summary;
-                    if issue.fixable: TextButton { text: "Fix folder"; clicked => { Api.fix-folder(issue.path); } }
+                    if issue.fixable: TextButton { text: "Repair"; clicked => { Api.fix-folder(issue.path); } }
                 }
             }
         }

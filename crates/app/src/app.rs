@@ -523,18 +523,18 @@ impl Ctx {
     async fn fix_folder(&self, path: PathBuf) {
         let yes = self
             .confirm(
-                "Fix folder permissions?",
+                "Repair folder permissions?",
                 vec![named(path.display().to_string())],
                 "Every account can still use your plugins, but adding, replacing or deleting them needs \
                  approval from an administrator, as Windows sets it up by default.\n\
                  Plugins that follow the permissions of this folder change with it. This can be undone from History.",
-                "Fix folder",
+                "Repair",
             )
             .await;
         if yes {
             let name = path.display().to_string();
             self.change(vec![(name, Op::RepairFolder { root: path })], |d| {
-                format!("Fixed permissions for {}", view::list(d))
+                format!("Repaired permissions for {}", view::list(d))
             })
             .await;
         }

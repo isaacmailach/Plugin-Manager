@@ -6,14 +6,14 @@ import { Dropdown, VendorPicker } from "menus.slint";
 
 // Shared by the header and the rows, so they always line up.
 global Columns {
-    out property <length> toggle: 32px;
-    out property <length> name: 150px;      // at least
+    out property <length> toggle: 40px;       // room for "On" and the arrow
+    out property <length> name: 140px;       // at least
     out property <length> format: 68px;
     out property <length> vendor: 150px;
-    out property <length> category: 130px;
+    out property <length> category: 120px;
     out property <length> version: 76px;
     out property <length> vst: 60px;
-    out property <length> status: 116px;
+    out property <length> status: 128px;
 }
 
 component HeaderCell inherits Rectangle {
@@ -24,13 +24,30 @@ component HeaderCell inherits Rectangle {
     accessible-label: "Sort by " + text;
     accessible-action-default => { Api.sort(column); }
     touch := TouchArea { clicked => { Api.sort(root.column); } }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                Api.sort(root.column);
+                return accept;
+            }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -Theme.margin;
+        width: parent.width + 2 * Theme.margin;
+        height: Theme.control;
+        border-radius: Theme.radius;
+        background: Theme.hover;
+    }
     HorizontalLayout {
         alignment: start;
         spacing: Theme.tight;
         Label {
             text: root.text;
             overflow: clip;
-            color: root.active || touch.has-hover ? Theme.text : Theme.dim;
+            color: root.active || touch.has-hover || focus.has-focus ? Theme.text : Theme.dim;
         }
         if root.active: Icon {
             source: Api.sort-down ? @image-url("../assets/icons/arrow-down.svg") : @image-url("../assets/icons/arrow-up.svg");
@@ -73,9 +90,10 @@ component Row inherits Rectangle {
             padding-left: Theme.inset;
             padding-right: Theme.inset;
             spacing: Theme.between;
-            VerticalLayout {
-                alignment: center;
+            Rectangle {
+                width: Columns.toggle;
                 Toggle {
+                    x: 0;
                     on: root.item.enabled;
                     waiting: root.item.changed;
                     label: "Enable " + root.item.name;
@@ -102,7 +120,7 @@ component Panel inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <string> folder;        // shown by the folder button, if there is one
-    width: 320px;
+    width: Theme.details;
     background: Theme.panel;
     VerticalLayout {
         padding: Theme.edge;
@@ -249,8 +267,8 @@ export component PluginsPage inherits Rectangle {
     // Measured from the window, because measuring the list itself would be circular.
     in property <length> available;
     // In a small window the details cover part of the list instead of squeezing it.
-    property <bool> overlay: available < 320px + 620px;
-    property <length> list-width: available - (Api.group.count > 0 && !overlay ? 320px : 0px);
+    property <bool> overlay: available < Theme.details + 620px;
+    property <length> list-width: available - (Api.group.count > 0 && !overlay ? Theme.details : 0px);
     // What the list needs without the columns that can be left out.
     property <length> base: 2 * Theme.edge + 2 * Theme.inset + Columns.toggle + Columns.name + Columns.version + Columns.status
         + 3 * Theme.between + (Api.many-formats ? Columns.format + Theme.between : 0px);
@@ -357,9 +375,9 @@ export component PluginsPage inherits Rectangle {
                 if Api.group.count > 1 && !root.overlay: GroupPanel { }
             }
             if Api.group.count > 0 && root.overlay: Rectangle {
-                x: parent.width - 320px;
+                x: parent.width - Theme.details;
                 y: 0;
-                width: 320px;
+                width: Theme.details;
                 height: parent.height;
                 Rectangle { x: -1px; width: 1px; background: Theme.line; }
                 // Keeps clicks away from the list underneath.
@@ -389,7 +407,10 @@ export component PluginsPage inherits Rectangle {
                         Label { text: Api.pending-text; overflow: clip; }
                     }
                     Divider { }
-                    TextButton { text: "Discard"; clicked => { Api.discard(); } }
+                    TextButton { text: "Discard"; clicked => {
+                        Api.discard();
+                        list-keys.focus();
+                    } }
                     AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
                 }
             }

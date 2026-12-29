@@ -13,8 +13,8 @@ export global Theme {
     out property <color> accent-pressed: lighten(accent, 28);
 
     // Switches that are off
-    out property <color> off: dark ? #4a515a : #b4bbc3;
-    out property <color> off-knob: dark ? #b9c0c7 : #ffffff;
+    out property <color> off: dark ? #68707a : #7d8690;
+    out property <color> off-knob: dark ? #e6e8ea : #ffffff;
 
     // Surfaces
     out property <color> background: dark ? #101214 : #f3f4f6;
@@ -28,7 +28,7 @@ export global Theme {
     // Text and icons
     out property <color> text: dark ? #e6e8ea : #1d2126;
     out property <color> heading: dark ? #ffffff : #000000;
-    out property <color> dim: dark ? #9aa2ab : #59616a;
+    out property <color> dim: dark ? #9aa2ab : #555d66;
 
     // Problems. This doesn't follow the accent.
     out property <color> warn: dark ? #f0a58a : #a03f1b;
@@ -47,7 +47,8 @@ export global Theme {
     out property <length> tight: 3px;           // the same beside a chevron or x, which have blank space around them
     out property <length> leading: 4px;         // above and below text in a box
     out property <length> gap: 5px;             // between controls, and to the group's outline
-    out property <length> inset: 12px;          // from a group's outline to its text: 1 + gap + margin
+    out property <length> frame: 6px;           // outline + gap
+    out property <length> inset: 12px;          // from a group's edge to its text: frame + margin
     out property <length> between: 12px;        // between groups
     out property <length> rows: 8px;            // between lines that belong together
     out property <length> sections: 24px;       // between sections of a page
@@ -55,6 +56,9 @@ export global Theme {
     out property <length> dialog-margin: 20px;
     out property <length> bar: 54px;
     out property <length> row: 32px;            // a line in a list or menu
+    out property <length> switch-width: 32px;
+    out property <length> switch-height: 18px;
+    out property <length> details: 320px;       // the panel beside the list
     out property <length> radius: 4px;          // controls
     out property <length> radius-dialog: 6px;
     out property <length> radius-group: 7px;

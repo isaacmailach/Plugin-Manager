@@ -30,10 +30,13 @@ export component Settings inherits Dialog {
     // The window's own message is hidden behind this.
     if Api.message != "": Notice {
         // In line with the close button above.
-        padding-right: Theme.gap + 1px;
+        padding-right: Theme.frame;
         text: Api.message;
         bad: Api.message-bad;
-        dismissed => { Api.message = ""; }
+        dismissed => {
+            Api.message = "";
+            root.refocus();
+        }
     }
     area := Rectangle {
         vertical-stretch: 1;
@@ -72,13 +75,16 @@ export component Settings inherits Dialog {
                                 Rule { }
                                 HorizontalLayout {
                                     // In line with the format's name.
-                                    padding-left: Theme.margin + 32px + Theme.margin;
+                                    padding-left: Theme.margin + Theme.switch-width + Theme.margin;
                                     BoxRow {
                                         title: item.path;
                                         detail: item.note;
                                         if item.removable: TextButton {
                                             text: "Remove";
-                                            clicked => { Api.remove-folder(format.id, item.path); }
+                                            clicked => {
+                                                Api.remove-folder(format.id, item.path);
+                                                root.refocus();
+                                            }
                                         }
                                     }
                                 }
