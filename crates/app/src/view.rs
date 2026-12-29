@@ -69,15 +69,65 @@ pub fn op_name(op: &Op) -> String {
         Op::RepairPlugin { path, .. } => path,
         Op::RepairFolder { root } => return root.display().to_string(),
         Op::RestorePermissions { root, backups } => backups.first().map_or(root, |b| &b.path),
+        Op::Recycle { path, .. } | Op::Restore { path, .. } => path,
+        Op::Steps(steps) => return steps.first().map(op_name).unwrap_or_default(),
     };
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// "Name: keep version 2.1 (enabled), remove version 2.0 (disabled)", for choosing between two
+/// copies. If the kept one also changes sides: "Name: disable version 2.1, remove …".
+pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> String {
+    let say = |p: &Plugin, note: &str| {
+        let state = if p.enabled { "enabled" } else { "disabled" };
+        match text(&p.meta.version) {
+            v if v.is_empty() => format!("the {state} copy"),
+            v => format!("version {v} ({state}{note})"),
+        }
+    };
+    let (a, b) = (text(&kept.meta.version), text(&removed.meta.version));
+    let newer = !a.is_empty() && !b.is_empty() && natural(&b, &a) == Ordering::Greater;
+    let keep = match (switching, a.is_empty()) {
+        (false, _) => format!("keep {}", say(kept, "")),
+        (true, blank) => {
+            let verb = if kept.enabled { "disable" } else { "enable" };
+            let what = if blank { say(kept, "") } else { format!("version {a}") };
+            format!("{verb} {what}")
+        }
+    };
+    format!("{}: {keep}, remove {}", kept.name(), say(removed, if newer { ", newer" } else { "" }))
+}
+
+/// The plugin list as a spreadsheet file.
+pub fn csv(plugins: &[&Plugin]) -> String {
+    let cell = |s: &str| {
+        if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+    };
+    let head = ["Name", "Manufacturer", "Category", "Version", "VST version", "Format", "Enabled", "File"];
+    // Excel only reads accents correctly when the file starts with this mark.
+    let mut out = format!("\u{feff}{}\r\n", head.join(","));
+    for p in plugins {
+        let row = [
+            p.name(),
+            text(&p.meta.vendor),
+            category(p),
+            text(&p.meta.version),
+            text(&p.meta.sdk_version),
+            p.format.label().to_string(),
+            if p.enabled { "Yes" } else { "No" }.to_string(),
+            p.path.display().to_string(),
+        ];
+        out += &row.iter().map(|s| cell(s)).collect::<Vec<_>>().join(",");
+        out += "\r\n";
+    }
+    out
 }
 
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
 }
 
-fn count(n: usize, one: &str, many: &str) -> String {
+pub fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -128,9 +178,12 @@ fn group(s: &State) -> Group {
     Group {
         count: s.selection.len() as i32,
         names: names.join("\n").into(),
-        can_enable: chosen.iter().any(|p| !s.will_be_enabled(p)),
+        can_enable: chosen.iter().any(|p| {
+            !s.will_be_enabled(p) && !s.copies.get(&p.path).is_some_and(|c| s.selection.contains(c))
+        }),
         can_disable: chosen.iter().any(|p| s.will_be_enabled(p)),
         locked: chosen.iter().filter(|p| p.perm.needs_repair()).count() as i32,
+        keepable: s.keepable().len() as i32,
     }
 }
 
@@ -152,6 +205,7 @@ pub fn refresh(api: &Api, s: &State) {
                 enabled: s.will_be_enabled(p),
                 changed,
                 locked: p.perm.needs_repair(),
+                copies: s.copies.contains_key(&p.path),
                 bits32: is_32bit_folder(&p.root),
                 selected: s.selection.contains(&p.path),
             }
@@ -187,7 +241,7 @@ pub fn refresh(api: &Api, s: &State) {
 
     api.set_group(group(s));
     if let Some(p) = s.selection.single().and_then(|p| s.find(p)) {
-        api.set_details(details(p));
+        api.set_details(details(p, s.other_copy(p)));
     }
     if let Some(m) = update_model(api.get_vendors(), vendor_rows(s)) {
         api.set_vendors(m);
@@ -313,7 +367,7 @@ fn when(seconds: u64) -> String {
         .unwrap_or_default()
 }
 
-fn details(p: &Plugin) -> Details {
+fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
     let line = |label: &str, value: String| InfoLine { label: label.into(), value: value.into() };
     let m = &p.meta;
     let mut lines = vec![
@@ -335,6 +389,14 @@ fn details(p: &Plugin) -> Details {
         }
         _ => String::new(),
     };
+    let copy = other.map_or(String::new(), |o| {
+        let version = match text(&o.meta.version) {
+            v if v.is_empty() => String::new(),
+            v => format!(" (version {v})"),
+        };
+        let state = if o.enabled { "An enabled" } else { "A disabled" };
+        format!("{state} copy{version} is also installed.")
+    });
     Details {
         path: p.path.to_string_lossy().as_ref().into(),
         name: p.name().into(),
@@ -342,6 +404,7 @@ fn details(p: &Plugin) -> Details {
         lines: model(lines),
         contains: m.contains.join(", ").into(),
         problem: problem.into(),
+        copy: copy.into(),
     }
 }
 
@@ -354,6 +417,49 @@ mod tests {
         assert_eq!(natural("3.10", "3.9"), Ordering::Greater);
         assert_eq!(natural("pro-q", "Pro-Q"), Ordering::Equal);
         assert_eq!(natural("a", "ab"), Ordering::Less);
+    }
+
+    #[test]
+    fn choosing_a_copy_is_spelled_out() {
+        let add = |enabled, version: &str| Plugin {
+            path: "/VST3/A.vst3".into(),
+            format: Format::Vst3,
+            root: "/VST3".into(),
+            folder_kind: FolderKind::Shared,
+            enabled,
+            meta: pm_core::Metadata {
+                version: Field::new(version, pm_core::Source::FileText),
+                ..Default::default()
+            },
+            perm: PermStatus::Ok,
+        };
+        let (on, off) = (add(true, "3.10"), add(false, "3.9"));
+        assert_eq!(keeping(&on, &off, true), "A: disable version 3.10, remove version 3.9 (disabled)");
+        assert_eq!(
+            keeping(&off, &on, false),
+            "A: keep version 3.9 (disabled), remove version 3.10 (enabled, newer)"
+        );
+        assert_eq!(keeping(&add(false, ""), &on, true), "A: enable the disabled copy, remove version 3.10 (enabled)");
+    }
+
+    #[test]
+    fn spreadsheet_survives_awkward_names() {
+        let p = Plugin {
+            path: "/VST3/A.vst3".into(),
+            format: Format::Vst3,
+            root: "/VST3".into(),
+            folder_kind: FolderKind::Shared,
+            enabled: true,
+            meta: pm_core::Metadata {
+                name: Field::new("The \"Big\" One", pm_core::Source::FileText),
+                vendor: Field::new("Acme, Inc.", pm_core::Source::FileText),
+                ..Default::default()
+            },
+            perm: PermStatus::Ok,
+        };
+        let text = csv(&[&p]);
+        let row = text.lines().nth(1).unwrap();
+        assert_eq!(row, r#""The ""Big"" One","Acme, Inc.",,,,VST3,Yes,/VST3/A.vst3"#);
     }
 
     #[test]

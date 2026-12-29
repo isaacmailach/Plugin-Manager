@@ -1,8 +1,9 @@
 //! The only things this app ever does to your files, and how to reverse each one.
 
 use crate::folders::{disabled_root, may_remove};
-use crate::perms::{self, AclBackup};
 use crate::format::Format;
+use crate::perms::{self, AclBackup};
+use crate::recycle;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -14,6 +15,12 @@ pub enum Op {
     RepairPlugin { root: PathBuf, path: PathBuf },
     RepairFolder { root: PathBuf },
     RestorePermissions { root: PathBuf, backups: Vec<AclBackup> },
+    /// Move one of a plugin's two copies to the Recycle Bin. `kept` is the other one.
+    Recycle { root: PathBuf, path: PathBuf, kept: PathBuf },
+    /// Bring a copy back from the Recycle Bin.
+    Restore { root: PathBuf, path: PathBuf, kept: PathBuf },
+    /// All of these in order. If one fails, the earlier ones are reversed.
+    Steps(Vec<Op>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +66,12 @@ impl OpError {
 /// On success, the operation that would reverse it.
 pub type OpResult = Result<Op, OpError>;
 
+/// The same, when the plugin has a second copy on the other side: that one makes way.
+pub fn toggle_replacing(path: &Path, root: &Path, enabled: bool, other: &Path) -> Option<Op> {
+    let recycle = Op::Recycle { root: root.into(), path: other.into(), kept: path.into() };
+    Some(Op::Steps(vec![recycle, toggle(path, root, enabled)?]))
+}
+
 /// Moving a plugin to the other side: disabled if it's enabled, and the reverse.
 pub fn toggle(path: &Path, root: &Path, enabled: bool) -> Option<Op> {
     let off = disabled_root(root);
@@ -71,7 +84,11 @@ impl Op {
     /// Permission repairs go straight to the administrator step. Starting without it could
     /// remove the user's own access halfway through.
     pub fn always_needs_admin(&self) -> bool {
-        cfg!(windows) && !matches!(self, Op::Move { .. })
+        match self {
+            Op::Move { .. } | Op::Recycle { .. } | Op::Restore { .. } => false,
+            Op::Steps(steps) => steps.iter().any(Op::always_needs_admin),
+            _ => cfg!(windows),
+        }
     }
 
     /// Refuses anything outside the plugin folder it claims to be about. This matters
@@ -102,6 +119,17 @@ impl Op {
             Op::RestorePermissions { root, backups } => {
                 clean(root) && backups.iter().all(|b| b.path == *root || within(root, &b.path))
             }
+            // Only ever removes a plugin that has another copy on the other side.
+            Op::Recycle { root, path, kept } | Op::Restore { root, path, kept } => {
+                let off = disabled_root(root);
+                clean(root)
+                    && Format::of(path).is_some()
+                    && same_name(path, kept)
+                    && within(root, path)
+                    && within(root, kept)
+                    && path.starts_with(&off) != kept.starts_with(&off)
+            }
+            Op::Steps(_) => true, // each step is checked when its turn comes
         };
         if ok { Ok(()) } else { Err(bad()) }
     }
@@ -127,8 +155,53 @@ impl Op {
                     _ => Op::RepairFolder { root: root.clone() },
                 })
             }
+            Op::Recycle { root, path, kept } => {
+                fs::symlink_metadata(kept).map_err(|e| OpError::from_io(e, kept))?;
+                recycle::remove(path)?;
+                tidy(root, path);
+                Ok(Op::Restore { root: root.clone(), path: path.clone(), kept: kept.clone() })
+            }
+            Op::Restore { root, path, kept } => {
+                refuse_existing(path)?;
+                let restored = recycle::restore(path);
+                tidy(root, path); // the folder made for it, if it didn't come back
+                restored?;
+                Ok(Op::Recycle { root: root.clone(), path: path.clone(), kept: kept.clone() })
+            }
+            Op::Steps(steps) => run_steps(steps),
         }
     }
+}
+
+/// Compares file names the way the system does.
+pub fn same_name(a: &Path, b: &Path) -> bool {
+    match (a.file_name(), b.file_name()) {
+        (Some(a), Some(b)) if cfg!(any(windows, target_os = "macos")) => {
+            a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        }
+        (a, b) => a.is_some() && a == b,
+    }
+}
+
+fn run_steps(steps: &[Op]) -> OpResult {
+    let mut undo = Vec::new();
+    for step in steps {
+        match step.execute() {
+            Ok(reverse) => undo.insert(0, reverse),
+            Err(mut e) => {
+                for op in &undo {
+                    if let Err(left) = op.execute() {
+                        // Trying again as administrator would only confuse matters now.
+                        e.kind = ErrorKind::Other;
+                        e.message = format!("{} The first part couldn't be reversed: {}", e.message, left.message);
+                        break;
+                    }
+                }
+                return Err(e);
+            }
+        }
+    }
+    Ok(Op::Steps(undo))
 }
 
 /// True if a folder between `base` and `path` is a link leading somewhere else.
@@ -141,28 +214,37 @@ fn passes_through_link(base: &Path, path: &Path) -> bool {
 
 fn move_plugin(root: &Path, from: &Path, to: &Path) -> Result<(), OpError> {
     fs::symlink_metadata(from).map_err(|e| OpError::from_io(e, from))?;
-    if fs::symlink_metadata(to).is_ok() {
-        return Err(OpError::new(
-            ErrorKind::AlreadyExists,
-            format!("There's already a copy at {}. Remove one of them first.", to.display()),
-        ));
-    }
+    refuse_existing(to)?;
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent).map_err(|e| OpError::from_io(e, parent))?;
     }
     let moved = fs::rename(from, to).map_err(|e| OpError::from_io(e, from));
 
-    // Tidy up empty folders on the disabled side only. `remove_dir` refuses if not empty.
+    tidy(root, from);
+    tidy(root, to);
+    moved
+}
+
+fn refuse_existing(path: &Path) -> Result<(), OpError> {
+    if fs::symlink_metadata(path).is_err() {
+        return Ok(());
+    }
+    Err(OpError::new(
+        ErrorKind::AlreadyExists,
+        format!("There's already a copy at {}. Rescan, then choose which copy to keep.", path.display()),
+    ))
+}
+
+/// Removes empty folders above `path`, on the disabled side only. `remove_dir` refuses if
+/// a folder isn't empty.
+fn tidy(root: &Path, path: &Path) {
     let off = disabled_root(root);
     let ours = |dir: &Path| dir.starts_with(&off) && (dir != off || may_remove(&off));
-    for path in [from, to] {
-        for dir in path.ancestors().skip(1).take_while(|d| ours(d)) {
-            if fs::remove_dir(dir).is_err() {
-                break;
-            }
+    for dir in path.ancestors().skip(1).take_while(|d| ours(d)) {
+        if fs::remove_dir(dir).is_err() {
+            break;
         }
     }
-    moved
 }
 
 #[cfg(test)]
@@ -229,6 +311,71 @@ mod tests {
         assert!(root.join("Acme").join("A.aaxplugin").is_dir());
         assert!(unused.is_dir(), "Pro Tools' own folder stays");
         assert!(!unused.join("Acme").exists(), "but an empty folder inside it is tidied up");
+    }
+
+    /// Two copies of one AAX plugin, in different subfolders as happens when moved by hand.
+    fn two_copies() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+        let tmp = crate::recycle::test_folder();
+        let root = tmp.path().join("Avid/Audio/Plug-Ins");
+        let new = root.join("Acme").join("A.aaxplugin");
+        let old = disabled_root(&root).join("A.aaxplugin");
+        for (path, text) in [(&new, "new"), (&old, "old")] {
+            fs::create_dir_all(path.join("Contents")).unwrap();
+            fs::write(path.join("Contents/version"), text).unwrap();
+        }
+        (tmp, root, new, old)
+    }
+
+    fn version(plugin: &Path) -> String {
+        fs::read_to_string(plugin.join("Contents/version")).unwrap_or_default()
+    }
+
+    // Undoing needs a Recycle Bin the app can read, which Macs don't offer.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn replacing_the_other_copy_can_be_undone() {
+        let (_tmp, root, new, old) = two_copies();
+        let off = disabled_root(&root).join("Acme").join("A.aaxplugin");
+        let undo = toggle_replacing(&new, &root, true, &old).unwrap().execute().unwrap();
+        assert_eq!((version(&off).as_str(), new.exists(), old.exists()), ("new", false, false));
+        undo.execute().unwrap();
+        assert_eq!((version(&new).as_str(), version(&old).as_str()), ("new", "old"));
+        assert!(!off.exists());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn keeping_one_copy_can_be_undone() {
+        let (_tmp, root, new, old) = two_copies();
+        let op = Op::Recycle { root: root.clone(), path: new.clone(), kept: old.clone() };
+        let undo = op.execute().unwrap();
+        assert!(!new.exists() && old.exists());
+        undo.execute().unwrap();
+        assert_eq!((version(&new).as_str(), version(&old).as_str()), ("new", "old"));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_failed_replacement_puts_the_other_copy_back() {
+        let (_tmp, root, new, old) = two_copies();
+        let recycle = Op::Recycle { root: root.clone(), path: old.clone(), kept: new.clone() };
+        let missing = toggle(&root.join("Gone.aaxplugin"), &root, true).unwrap();
+        let err = Op::Steps(vec![recycle, missing]).execute().unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NotFound);
+        assert_eq!((version(&new).as_str(), version(&old).as_str()), ("new", "old"));
+    }
+
+    #[test]
+    fn never_removes_the_only_copy() {
+        let (_tmp, root, new, old) = two_copies();
+        let other = root.join("B.aaxplugin");
+        fs::create_dir_all(&other).unwrap();
+        fs::remove_dir_all(&old).unwrap();
+        for kept in [&old, &new, &other] {
+            let op = Op::Recycle { root: root.clone(), path: new.clone(), kept: kept.clone() };
+            assert!(op.execute().is_err(), "{op:?}");
+        }
+        assert!(new.exists());
     }
 
     #[test]

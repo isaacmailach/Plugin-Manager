@@ -5,10 +5,11 @@ use crate::format::Format;
 use crate::lv2;
 use crate::metadata;
 use crate::model::*;
+use crate::ops::{Op, same_name, toggle};
 use crate::perms;
 use crate::store::MetaCache;
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -90,6 +91,45 @@ fn fill_vendors_from_folders(plugins: &mut [Plugin]) {
     }
 }
 
+/// Finds plugins with an enabled and a disabled copy, which happens when an installer puts back
+/// a plugin that was disabled. Each path leads to the other copy's.
+///
+/// People move plugins by hand too, so the two may be in different subfolders. Those only count
+/// if there's just one on each side and they don't name different makers.
+pub fn copies(plugins: &[Plugin]) -> HashMap<PathBuf, PathBuf> {
+    let same = |a: &Path, b: &Path| a.parent() == b.parent() && same_name(a, b);
+    let mut groups: HashMap<(&Path, Format, String), Vec<&Plugin>> = HashMap::new();
+    for p in plugins {
+        let mut name = p.file_name();
+        if cfg!(any(windows, target_os = "macos")) {
+            name = name.to_lowercase();
+        }
+        groups.entry((&p.root, p.format, name)).or_default().push(p);
+    }
+    let mut out = HashMap::new();
+    for group in groups.values() {
+        let (on, off): (Vec<&Plugin>, Vec<&Plugin>) = group.iter().partition(|p| p.enabled);
+        for a in &on {
+            let place = match toggle(&a.path, &a.root, true) {
+                Some(Op::Move { to, .. }) => to,
+                _ => continue,
+            };
+            let makers_differ = |b: &Plugin| match (&a.meta.vendor, &b.meta.vendor) {
+                (Some(a), Some(b)) => a.value != b.value,
+                _ => false,
+            };
+            let twin = off.iter().find(|b| same(&place, &b.path)).or_else(|| {
+                off.first().filter(|b| on.len() == 1 && off.len() == 1 && !makers_differ(b))
+            });
+            if let Some(b) = twin {
+                out.insert(a.path.clone(), b.path.clone());
+                out.insert(b.path.clone(), a.path.clone());
+            }
+        }
+    }
+    out
+}
+
 pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
     let mut result = ScanResult::default();
     let mut jobs = Vec::new();
@@ -166,6 +206,37 @@ mod tests {
             assert_eq!(vendor("Mine"), None);
             assert_eq!(vendor("Loose"), None);
         }
+    }
+
+    #[test]
+    fn two_copies_are_matched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Avid/Audio/Plug-Ins");
+        let off = disabled_root(&root);
+        let add = |path: PathBuf| {
+            fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let same = (add(root.join("Acme/A.aaxplugin")), add(off.join("Acme/A.aaxplugin")));
+        let moved = (add(root.join("Acme/B.aaxplugin")), add(off.join("B.aaxplugin")));
+        add(root.join("C.aaxplugin"));
+        // Can't tell which of these belongs with the disabled one.
+        for path in [root.join("X/D.aaxplugin"), root.join("Y/D.aaxplugin"), off.join("D.aaxplugin")] {
+            add(path);
+        }
+        let folder = PluginFolder { path: root, kind: FolderKind::Shared, format: Format::Aax };
+        let mut plugins = scan(&[folder], &mut MetaCache::default()).plugins;
+        let found = copies(&plugins);
+        assert_eq!(found.len(), 4, "{found:?}");
+        for (a, b) in [&same, &moved] {
+            assert_eq!((&found[a], &found[b]), (b, a));
+        }
+
+        // Different makers can use the same file name.
+        for p in &mut plugins {
+            p.meta.vendor = Field::new(if p.enabled { "Acme" } else { "Other" }, Source::FileDetails);
+        }
+        assert_eq!(copies(&plugins).len(), 2, "only the ones in the same place");
     }
 
     #[test]
