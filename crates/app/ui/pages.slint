@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Heading } from "controls.slint";
+import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Divider, Heading } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits ScrollView {
@@ -96,7 +96,7 @@ export component PermissionsPage inherits Page {
     }
 }
 
-// The change, when it was made, and room for Undo, so the dates line up.
+// The change, when it was made, and Undo. The dates line up, because every line has room for Undo.
 component HistoryLine inherits HorizontalLayout {
     in property <HistoryRow> item;
     height: Theme.control;
@@ -107,23 +107,20 @@ component HistoryLine inherits HorizontalLayout {
         text: root.item.label;
         color: root.item.undone ? Theme.dim : Theme.text;
     }
-    Label { text: root.item.when; overflow: clip; color: Theme.dim; }
-    VerticalLayout {
+    if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
+    HorizontalLayout {
         horizontal-stretch: 0;
-        // Every line is as wide as this here, whatever it shows.
+        spacing: Theme.gap;
         HorizontalLayout {
-            height: 0;
-            padding-left: Theme.margin;
             padding-right: Theme.margin;
-            Text { text: "Undone"; font-size: Theme.font; opacity: 0; accessible-role: none; }
+            Label { text: root.item.when; overflow: clip; color: Theme.dim; }
         }
-        HorizontalLayout {
-            alignment: end;
-            if root.item.can-undo: TextButton { text: "Undo"; clicked => { Api.undo(root.item.index); } }
-            if root.item.undone: HorizontalLayout {
-                padding-right: Theme.margin;
-                Label { text: "Undone"; overflow: clip; color: Theme.dim; }
-            }
+        Divider { visible: root.item.can-undo; }
+        TextButton {
+            text: "Undo";
+            visible: root.item.can-undo;
+            enabled: root.item.can-undo;
+            clicked => { Api.undo(root.item.index); }
         }
     }
 }
