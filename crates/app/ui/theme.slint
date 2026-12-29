@@ -1,281 +1,69 @@
 import { Palette } from "std-widgets.slint";
 
-// Colours and shared small parts. Everything follows the system's light or dark setting.
+// Colours and sizes, shared with AV Streamer. The light set is this app's own, made to match.
+// Everything follows the system's light or dark setting.
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    out property <color> window: dark ? #15141c : #f4f3f9;
-    out property <color> surface: dark ? #1d1b27 : #ffffff;
-    out property <color> raised: dark ? #292637 : #ffffff;
-    out property <color> popup: dark ? #292637 : #ffffff;
-    out property <color> hover: dark ? #ffffff0d : #0000000a;
-    out property <color> selected: dark ? #7c5fff33 : #6c4df61f;
-    out property <color> line: dark ? #ffffff17 : #0000001a;
-    out property <color> text: dark ? #eeecf5 : #1c1a27;
-    out property <color> muted: dark ? #a7a3b8 : #625e73;
-    // Violet, from the logo: filled buttons, with white on top.
-    out property <color> accent: #6c4df6;
-    out property <color> on-accent: #ffffff;
-    // The same violet, made readable as text, icons and outlines.
-    out property <color> accent-text: dark ? #a996ff : #5a3be0;
-    // Mint, from the logo's light: things that are switched on.
-    out property <color> on: dark ? #7cf5c4 : #0f9b70;
-    out property <color> on-knob: dark ? #0f3a2c : #ffffff;
-    out property <color> bad: dark ? #ff9a8f : #b3261e;
-    out property <color> bad-back: dark ? #ff9a8f1f : #b3261e14;
-    out property <color> notice: dark ? #f2c46d : #855300;
-    out property <color> notice-back: dark ? #f2c46d1f : #85530014;
-    out property <color> good: dark ? #7ddba3 : #1a7340;
-}
 
-export component Label inherits Text {
-    color: Theme.text;
-    font-size: 13px;
-    vertical-alignment: center;
-    overflow: elide;
-}
+    // Violet is the only accent: the main button, switches, the field being edited and the current choice.
+    // On white it needs a darker shade of the same violet to stand out.
+    out property <color> accent: dark ? #b29bf4 : #7656d6;
+    out property <color> on-accent: dark ? #101214 : #ffffff;
+    out property <color> accent-hover: lighten(accent, 16);
+    out property <color> accent-pressed: lighten(accent, 28);
 
-export component Paragraph inherits Text {
-    color: Theme.muted;
-    font-size: 13px;
-    wrap: word-wrap;
-}
+    // Switches that are off
+    out property <color> off: dark ? #68707a : #7d8690;
+    out property <color> off-knob: dark ? #e6e8ea : #ffffff;
 
-export component Title inherits Text {
-    color: Theme.text;
-    font-size: 22px;
-    font-weight: 600;
-}
+    // Surfaces
+    out property <color> background: dark ? #101214 : #f3f4f6;
+    out property <color> panel: dark ? #17191d : #ffffff;
+    out property <color> line: dark ? #2f343a : #d6dade;
+    out property <color> hover: dark ? #2e333a : #e6e9ec;
+    out property <color> pressed: dark ? #383e46 : #d9dde1;
+    // Lighter than `hover`, so a row under the mouse doesn't look selected.
+    out property <color> row-hover: hover.with-alpha(45%);
 
-export component Icon inherits Image {
-    width: 18px;
-    height: 18px;
-    colorize: Theme.muted;
-}
+    // Text and icons
+    out property <color> text: dark ? #e6e8ea : #1d2126;
+    out property <color> heading: dark ? #ffffff : #000000;
+    out property <color> dim: dark ? #9aa2ab : #555d66;
 
-export component Btn inherits Rectangle {
-    in property <string> text;
-    in property <image> icon;
-    in property <bool> primary;
-    in property <bool> enabled: true;
-    callback clicked;
+    // Problems. This doesn't follow the accent.
+    out property <color> warn: dark ? #f0a58a : #a03f1b;
 
-    height: 32px;
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    border-radius: 6px;
-    opacity: enabled ? 1 : 0.45;
-    background: primary ? Theme.accent : Theme.raised;
-    border-width: primary && !focus.has-focus ? 0 : 1px;
-    border-color: focus.has-focus ? Theme.text : Theme.line;
-    accessible-role: button;
-    accessible-label: text;
-    accessible-enabled: enabled;
-    accessible-action-default => { touch.clicked(); }
+    // Text
+    out property <length> font: 14px;
+    out property <length> font-title: 18px;
+    // Segoe UI sits about a pixel low in its line, so text is moved up to line up with icons.
+    out property <length> lift: Platform.os == OperatingSystemType.windows ? 1px : 0px;
 
-    focus := FocusScope {
-        enabled: root.enabled;
-        key-pressed(e) => {
-            if (e.text == " " || e.text == Key.Return) {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
+    // Sizes. Every gap in the app is one of these.
+    out property <length> control: 26px;        // height of everything in a group
+    out property <length> group: 38px;          // outline + gap + control + gap + outline
+    out property <length> icon: 18px;
+    out property <length> margin: 6px;          // inside a control, and between an icon and its text
+    out property <length> tight: 3px;           // the same beside a chevron or x, which have blank space around them
+    out property <length> leading: 4px;         // above and below text in a box
+    out property <length> gap: 5px;             // between controls, and to the group's outline
+    out property <length> frame: 6px;           // outline + gap
+    out property <length> inset: 12px;          // from a group's edge to its text: frame + margin
+    out property <length> between: 12px;        // between groups
+    out property <length> rows: 8px;            // between lines that belong together
+    out property <length> sections: 24px;       // between sections of a page
+    out property <length> edge: 16px;           // from the window's edge
+    out property <length> dialog-margin: 20px;
+    out property <length> bar: 54px;
+    out property <length> row: 32px;            // a line in a list or menu
+    out property <length> switch-width: 32px;
+    out property <length> switch-height: 18px;
+    out property <length> details: 320px;       // the panel beside the list
+    out property <length> radius: 4px;          // controls
+    out property <length> radius-dialog: 6px;
+    out property <length> radius-group: 7px;
+
+    pure function lighten(c: color, by: int) -> color {
+        return rgb(min(255, c.red + by), min(255, c.green + by), min(255, c.blue + by));
     }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-
-    Rectangle {
-        border-radius: 6px;
-        background: touch.pressed ? #00000033 : touch.has-hover ? (root.primary ? #ffffff26 : Theme.hover) : transparent;
-    }
-
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        spacing: 8px;
-        alignment: center;
-        if root.icon.width > 0: VerticalLayout {
-            alignment: center;
-            Icon {
-                source: root.icon;
-                width: 16px;
-                height: 16px;
-                colorize: root.primary ? Theme.on-accent : Theme.text;
-            }
-        }
-        Label {
-            text: root.text;
-            font-weight: 500;
-            overflow: clip;
-            color: root.primary ? Theme.on-accent : Theme.text;
-        }
-    }
-}
-
-export component IconBtn inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    callback clicked;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    background: touch.has-hover ? Theme.hover : transparent;
-    accessible-role: button;
-    accessible-label: label;
-    accessible-action-default => { root.clicked(); }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    Icon {
-        source: root.icon;
-        width: 16px;
-        height: 16px;
-    }
-}
-
-// An on/off switch. `changed-mark` rings it while a change is waiting to be applied.
-export component Toggle inherits Rectangle {
-    in property <bool> on;
-    in property <bool> changed-mark;
-    in property <string> label;
-    callback toggled;
-    width: 36px;
-    height: 20px;
-    border-radius: 10px;
-    background: on ? Theme.on : transparent;
-    border-width: on ? 0 : 1.5px;
-    border-color: Theme.muted;
-    animate background { duration: 120ms; }
-    accessible-role: switch;
-    accessible-label: label;
-    accessible-checkable: true;
-    accessible-checked: on;
-    accessible-action-default => { root.toggled(); }
-
-    if root.changed-mark: Rectangle {
-        x: -4px;
-        y: -4px;
-        width: 44px;
-        height: 28px;
-        border-radius: 14px;
-        border-width: 1.5px;
-        border-color: Theme.notice;
-    }
-    Rectangle {
-        x: root.on ? root.width - self.width - 4px : 4px;
-        width: 12px;
-        height: 12px;
-        border-radius: 6px;
-        background: root.on ? Theme.on-knob : Theme.muted;
-        animate x { duration: 120ms; easing: ease-out; }
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.toggled(); }
-    }
-}
-
-export component Chip inherits Rectangle {
-    in property <string> text;
-    in property <color> tint: Theme.bad;
-    in property <color> back: Theme.bad-back;
-    height: 22px;
-    border-radius: 11px;
-    background: back;
-    horizontal-stretch: 0;
-    HorizontalLayout {
-        padding-left: 9px;
-        padding-right: 9px;
-        Label {
-            text: root.text;
-            font-size: 12px;
-            color: root.tint;
-            overflow: clip;
-        }
-    }
-}
-
-export component Field inherits Rectangle {
-    in-out property <string> text <=> input.text;
-    in property <string> placeholder;
-    in property <image> icon;
-    callback edited(string);
-    public function focus-input() { input.focus(); }
-    height: 32px;
-    border-radius: 6px;
-    background: Theme.raised;
-    border-width: input.has-focus ? 2px : 1px;
-    border-color: input.has-focus ? Theme.accent-text : Theme.line;
-    clip: true;
-
-    TouchArea {
-        mouse-cursor: MouseCursor.text;
-        clicked => { input.focus(); }
-    }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 4px;
-        spacing: 8px;
-        if root.icon.width > 0: VerticalLayout {
-            alignment: center;
-            Icon {
-                source: root.icon;
-                width: 16px;
-                height: 16px;
-            }
-        }
-        Rectangle {
-            clip: true;
-            horizontal-stretch: 1;
-            Label {
-                x: 0;
-                width: parent.width;
-                height: parent.height;
-                text: root.placeholder;
-                color: Theme.muted;
-                visible: input.text == "";
-            }
-            input := TextInput {
-                x: 0;
-                width: parent.width;
-                height: parent.height;
-                font-size: 13px;
-                color: Theme.text;
-                vertical-alignment: center;
-                single-line: true;
-                selection-background-color: Theme.accent;
-                selection-foreground-color: Theme.on-accent;
-                accessible-role: text-input;
-                accessible-label: root.placeholder;
-                edited => { root.edited(self.text); }
-            }
-        }
-        if input.text != "" && root.icon.width > 0: VerticalLayout {
-            alignment: center;
-            IconBtn {
-                icon: @image-url("../assets/close.svg");
-                label: "Clear";
-                width: 24px;
-                height: 24px;
-                clicked => {
-                    input.text = "";
-                    root.edited("");
-                }
-            }
-        }
-    }
-}
-
-export component Card inherits Rectangle {
-    background: Theme.surface;
-    border-radius: 10px;
-    border-width: 1px;
-    border-color: Theme.line;
-    vertical-stretch: 0;
 }

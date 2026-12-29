@@ -1,5 +1,5 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
-//! `cargo run -- --demo` (add a page number, 0 to 3, to open that page, or 4 for
+//! `cargo run -- --demo` (add a page number, 0 to 2, to open that page, 3 for Settings, or 4 for
 //! the first-start screen).
 
 use crate::app::{Choice, State};
@@ -71,7 +71,7 @@ pub fn fill(s: &mut State) {
     s.copies = pm_core::scan::copies(&s.plugins);
     s.issues = vec![FolderIssue {
         path: root.clone(),
-        summary: "Everyone can change or replace your plugins without an administrator's approval.".into(),
+        summary: "Everyone can change or replace your plugins without approval from an administrator.".into(),
         fixable: true,
     }];
     s.pending = [root.join("Moraine.vst3"), root.join("Ironwood Drums.vst3")].into();

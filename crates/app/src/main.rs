@@ -24,7 +24,7 @@ fn main() {
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title("Plugin Manager")
-            .set_description(format!("The app couldn't open its window.\n\n{e}"))
+            .set_description(format!("The app could not open its window.\n\n{e}"))
             .show();
         std::process::exit(1);
     }

@@ -85,7 +85,7 @@ fn open_for_permissions(path: &Path, access: u32) -> Result<Handle, u32> {
 
 struct Read {
     acl: Acl,
-    /// Contains entry types this app doesn't understand and so must not rewrite.
+    /// Contains entry types this app does not understand and so must not rewrite.
     unusual: bool,
 }
 
@@ -298,7 +298,7 @@ fn contents(path: &Path) -> Result<Vec<(PathBuf, bool)>, walkdir::Error> {
 }
 
 pub fn check_plugin(path: &Path) -> PermStatus {
-    let unreadable = || PermStatus::Locked("This account isn't allowed to open it, so some details are missing.".into());
+    let unreadable = || PermStatus::Locked("This account is not allowed to open it, so some details are missing.".into());
     let Ok(items) = contents(path) else { return unreadable() };
     let mut custom = false;
     for (item, runs) in items {
@@ -336,18 +336,18 @@ pub fn check_folder(path: &Path) -> Option<FolderIssue> {
     let mut summary = Vec::new();
     if !v.open_to.is_empty() {
         summary.push(format!(
-            "{} can change or replace your plugins without an administrator's approval.",
+            "{} can change or replace your plugins without approval from an administrator.",
             names(v.open_to)
         ));
     }
     if v.blocks_users {
-        summary.push("Other accounts on this PC can't use plugins in this folder.".to_string());
+        summary.push("Other accounts on this PC cannot use plugins in this folder.".to_string());
     }
     if summary.is_empty() {
         return None;
     }
     if v.from_parent {
-        summary.push("This comes from the folder above it, so it can't be fixed here.".into());
+        summary.push("This comes from the folder above it, so it cannot be repaired here.".into());
     }
     Some(FolderIssue {
         path: path.to_path_buf(),
@@ -356,7 +356,7 @@ pub fn check_folder(path: &Path) -> Option<FolderIssue> {
     })
 }
 
-const UNUSUAL: &str = "It has unusual permissions that this app doesn't understand, so nothing was changed.";
+const UNUSUAL: &str = "It has unusual permissions that this app does not understand, so nothing was changed.";
 
 /// Clears a plugin's own permissions so that it follows its folder's.
 /// Either everything is repaired or everything is put back.

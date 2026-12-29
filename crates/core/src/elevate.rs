@@ -34,7 +34,7 @@ pub fn run(ops: &[Op], work_dir: &Path) -> Vec<OpResult> {
     }
     let batch: Vec<Op> = retry.iter().map(|i| ops[*i].clone()).collect();
     let done = std::env::current_exe()
-        .map_err(|e| OpError::new(ErrorKind::Other, format!("Couldn't find the app: {e}")))
+        .map_err(|e| OpError::new(ErrorKind::Other, format!("The app could not be found: {e}")))
         .and_then(|exe| run_as_admin(&batch, work_dir, &exe));
     match done {
         Ok(done) => {
@@ -59,23 +59,23 @@ fn fingerprint(bytes: &[u8]) -> String {
 #[doc(hidden)]
 pub fn run_as_admin(ops: &[Op], work_dir: &Path, exe: &Path) -> Result<Vec<OpResult>, OpError> {
     let fail = |what: &str, e: std::io::Error| OpError::new(ErrorKind::Other, format!("{what}: {e}"));
-    fs::create_dir_all(work_dir).map_err(|e| fail("Couldn't prepare the job", e))?;
+    fs::create_dir_all(work_dir).map_err(|e| fail("The administrator step could not be prepared", e))?;
     let dir = tempfile::Builder::new()
         .prefix("job-")
         .tempdir_in(work_dir)
-        .map_err(|e| fail("Couldn't prepare the job", e))?;
+        .map_err(|e| fail("The administrator step could not be prepared", e))?;
     let job = dir.path().join("job.json");
-    let bytes = serde_json::to_vec(ops).map_err(|e| fail("Couldn't prepare the job", e.into()))?;
-    fs::write(&job, &bytes).map_err(|e| fail("Couldn't prepare the job", e))?;
+    let bytes = serde_json::to_vec(ops).map_err(|e| fail("The administrator step could not be prepared", e.into()))?;
+    fs::write(&job, &bytes).map_err(|e| fail("The administrator step could not be prepared", e))?;
 
     launch(exe, &job, &fingerprint(&bytes))?;
 
     let text = fs::read(dir.path().join(RESULT_FILE))
-        .map_err(|_| OpError::new(ErrorKind::Other, "The administrator step didn't finish. Rescan to see what changed."))?;
+        .map_err(|_| OpError::new(ErrorKind::Other, "The administrator step did not finish. Rescan to see what changed."))?;
     let results: Vec<OpResult> =
         serde_json::from_slice(&text).map_err(|e| fail("Unexpected answer", e.into()))?;
     if results.len() != ops.len() {
-        return Err(OpError::new(ErrorKind::Other, "The administrator step didn't finish."));
+        return Err(OpError::new(ErrorKind::Other, "The administrator step did not finish."));
     }
     Ok(results)
 }
@@ -144,7 +144,7 @@ fn launch(exe: &Path, job: &Path, fingerprint: &str) -> Result<(), OpError> {
             } else {
                 OpError::new(
                     ErrorKind::Other,
-                    format!("Windows couldn't start the administrator step: {}", std::io::Error::from_raw_os_error(error as i32)),
+                    format!("Windows could not start the administrator step: {}", std::io::Error::from_raw_os_error(error as i32)),
                 )
             });
         }
@@ -172,7 +172,7 @@ fn launch(exe: &Path, job: &Path, fingerprint: &str) -> Result<(), OpError> {
     let done = command.output().map_err(|e| {
         OpError::new(
             ErrorKind::AccessDenied,
-            format!("This needs administrator rights, and the app couldn't ask for them: {e}"),
+            format!("This needs administrator rights, and the app could not ask for them: {e}"),
         )
     })?;
     if done.status.success() {

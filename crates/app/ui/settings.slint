@@ -1,0 +1,122 @@
+import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { TextButton, Box, BoxRow, Rule, Heading, Toggle, Dialog, Notice } from "controls.slint";
+import { Api } from "types.slint";
+
+// A line with a switch in front.
+component SwitchRow inherits HorizontalLayout {
+    in property <bool> on;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> label: title;
+    callback toggled();
+    padding-left: Theme.margin;
+    VerticalLayout {
+        alignment: center;
+        Toggle { on: root.on; label: root.label; toggled => { root.toggled(); } }
+    }
+    BoxRow {
+        padding-left: Theme.margin;
+        title: root.title;
+        detail: root.detail;
+        @children
+    }
+}
+
+export component Settings inherits Dialog {
+    title: "Settings";
+    // The same height whatever is switched on, so the switches stay where they are.
+    fixed-height: 640px;
+    // The window's own message is hidden behind this.
+    if Api.message != "": Notice {
+        // In line with the close button above.
+        padding-right: Theme.frame;
+        text: Api.message;
+        bad: Api.message-bad;
+        dismissed => {
+            Api.message = "";
+            root.refocus();
+        }
+    }
+    area := Rectangle {
+        vertical-stretch: 1;
+        ScrollView {
+            x: 0;
+            y: 0;
+            // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.
+            width: parent.width + Theme.dialog-margin - 1px;
+            height: parent.height + Theme.dialog-margin - 1px;
+            horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                x: 0;
+                width: area.width;
+                alignment: start;
+                padding-bottom: Theme.dialog-margin;
+                spacing: Theme.sections;
+                VerticalLayout {
+                    spacing: Theme.rows;
+                    Heading {
+                        title: "Plugin formats and folders";
+                        note: "Disabled plugins are moved to a separate folder that DAWs do not scan.";
+                    }
+                    for format in Api.formats: Box {
+                        SwitchRow {
+                            on: format.on;
+                            title: format.name;
+                            detail: format.about + ".";
+                            label: "Scan " + format.name;
+                            toggled => { Api.set-format(format.id, !format.on); }
+                            if format.on: TextButton { text: "Add folder"; clicked => { Api.add-folder(format.id); } }
+                        }
+                        if format.on && format.folders.length > 0: VerticalLayout {
+                            spacing: Theme.gap;
+                            for item in format.folders: VerticalLayout {
+                                spacing: Theme.gap;
+                                Rule { }
+                                HorizontalLayout {
+                                    // In line with the format's name.
+                                    padding-left: Theme.margin + Theme.switch-width + Theme.margin;
+                                    BoxRow {
+                                        title: item.path;
+                                        detail: item.note;
+                                        if item.removable: TextButton {
+                                            text: "Remove";
+                                            clicked => {
+                                                Api.remove-folder(format.id, item.path);
+                                                root.refocus();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if Api.permissions-supported: VerticalLayout {
+                    spacing: Theme.rows;
+                    Heading { title: "32-bit plugins"; }
+                    Box {
+                        SwitchRow {
+                            on: Api.include-32bit;
+                            title: "Include 32-bit plugins";
+                            detail: "Also scans the folders for 32-bit plugins. Most current DAWs cannot use them.";
+                            toggled => { Api.set-include-32bit(!Api.include-32bit); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: Theme.rows;
+                    Heading {
+                        title: "About";
+                        note: "Version " + Api.version + ". Plugin files are read but never loaded, so iLok windows cannot appear.";
+                    }
+                    Rectangle {
+                        height: 100px;
+                        // Slint's badge has blank space around it.
+                        AboutSlint { x: -Theme.inset; width: 106px; height: 100px; }
+                    }
+                }
+            }
+        }
+    }
+}

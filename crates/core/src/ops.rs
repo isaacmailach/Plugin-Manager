@@ -48,7 +48,7 @@ impl OpError {
     pub fn from_io(e: std::io::Error, path: &Path) -> Self {
         // 32 and 33 are Windows' "another program has this open".
         if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) {
-            return Self::new(ErrorKind::InUse, "It's in use. Close your DAW and try again.");
+            return Self::new(ErrorKind::InUse, "It is in use. Close your DAW and try again.");
         }
         match e.kind() {
             std::io::ErrorKind::PermissionDenied => Self::new(
@@ -56,7 +56,7 @@ impl OpError {
                 "Access was denied. If a DAW is open, close it and try again.",
             ),
             std::io::ErrorKind::NotFound => {
-                Self::new(ErrorKind::NotFound, "It's no longer there. Rescan to refresh the list.")
+                Self::new(ErrorKind::NotFound, "It is no longer there. Rescan to refresh the list.")
             }
             _ => Self::new(ErrorKind::Other, format!("{}: {e}", path.display())),
         }
@@ -94,7 +94,7 @@ impl Op {
     /// Refuses anything outside the plugin folder it claims to be about. This matters
     /// because operations may run as administrator.
     fn validate(&self) -> Result<(), OpError> {
-        let bad = || OpError::new(ErrorKind::Other, "That isn't a plugin in a known folder.");
+        let bad = || OpError::new(ErrorKind::Other, "This is not a plugin in a known folder.");
         let clean = |p: &Path| {
             p.is_absolute() && !p.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir))
         };
@@ -193,7 +193,7 @@ fn run_steps(steps: &[Op]) -> OpResult {
                     if let Err(left) = op.execute() {
                         // Trying again as administrator would only confuse matters now.
                         e.kind = ErrorKind::Other;
-                        e.message = format!("{} The first part couldn't be reversed: {}", e.message, left.message);
+                        e.message = format!("{} The first part could not be reversed: {}", e.message, left.message);
                         break;
                     }
                 }
@@ -231,7 +231,7 @@ fn refuse_existing(path: &Path) -> Result<(), OpError> {
     }
     Err(OpError::new(
         ErrorKind::AlreadyExists,
-        format!("There's already a copy at {}. Rescan, then choose which copy to keep.", path.display()),
+        format!("There is already a copy at {}. Rescan, then choose which copy to keep.", path.display()),
     ))
 }
 

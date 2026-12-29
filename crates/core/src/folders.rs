@@ -33,10 +33,10 @@ pub fn check_custom_folder(path: &Path, format: Format, existing: &[PluginFolder
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     if name.ends_with(DISABLED_SUFFIX) || name == AAX_UNUSED {
-        return Err("That folder holds disabled plugins, so it's already included.".into());
+        return Err("That folder holds disabled plugins, so it is already included.".into());
     }
     if let Some(inside) = path.ancestors().find_map(Format::of) {
-        return Err(format!("That's a {} plugin. Choose the folder it's in.", inside.label()));
+        return Err(format!("This is a {} plugin. Choose the folder that contains it.", inside.label()));
     }
     for f in existing.iter().filter(|f| f.format == format) {
         if path.starts_with(&f.path) || f.path.starts_with(path) {

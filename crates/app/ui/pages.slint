@@ -1,33 +1,23 @@
-import { ScrollView, AboutSlint } from "std-widgets.slint";
-import { Theme, Label, Paragraph, Title, Icon, Btn, Chip, Card, Toggle } from "theme.slint";
-import { Api, FormatRow, RepairRow } from "types.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Heading } from "controls.slint";
+import { Api, RepairRow } from "types.slint";
 
 component Page inherits ScrollView {
-    in property <string> title;
     in property <string> intro;
     horizontal-scrollbar-policy: always-off;
-    VerticalLayout {
-        alignment: start;
-        padding: 24px;
-        spacing: 20px;
+    HorizontalLayout {
+        alignment: center;
         VerticalLayout {
-            spacing: 4px;
-            Title { text: root.title; }
+            width: min(760px, root.width - 2 * Theme.edge);
+            alignment: start;
+            padding-top: Theme.sections;
+            padding-bottom: Theme.sections;
+            spacing: Theme.sections;
             if root.intro != "": Paragraph { text: root.intro; }
+            @children
         }
-        @children
     }
-}
-
-component Section inherits Text {
-    color: Theme.text;
-    font-size: 15px;
-    font-weight: 600;
-}
-
-component Divider inherits Rectangle {
-    height: 1px;
-    background: Theme.line;
 }
 
 component RepairGroup inherits VerticalLayout {
@@ -38,78 +28,47 @@ component RepairGroup inherits VerticalLayout {
     in property <string> all;
     in property <bool> primary;
     callback run-all();
-    spacing: 12px;
-    HorizontalLayout {
-        spacing: 16px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Section { text: root.title; }
-            if root.note != "": Paragraph { text: root.note; }
-        }
-        VerticalLayout {
-            alignment: center;
-            Btn {
-                text: root.all;
-                primary: root.primary;
-                enabled: root.items.length > 0;
-                clicked => { root.run-all(); }
-            }
+    spacing: Theme.rows;
+    Heading {
+        title: root.title;
+        note: root.note;
+        if root.items.length > 0: Group {
+            if root.primary: AccentButton { text: root.all; clicked => { root.run-all(); } }
+            if !root.primary: TextButton { text: root.all; clicked => { root.run-all(); } }
         }
     }
-    if root.items.length > 0: Card {
-        VerticalLayout {
-            for item[i] in root.items: VerticalLayout {
-                if i > 0: Divider { }
-                HorizontalLayout {
-                    padding: 14px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 14px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 2px;
-                        Label { text: item.name; font-weight: 500; }
-                        if item.detail != "": Paragraph { text: item.detail; font-size: 12px; }
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Btn { text: root.one; clicked => { Api.repair(item.path); } }
-                    }
-                }
+    if root.items.length > 0: Box {
+        for item[i] in root.items: VerticalLayout {
+            spacing: Theme.gap;
+            if i > 0: Rule { }
+            BoxRow {
+                title: item.name;
+                detail: item.detail;
+                TextButton { text: root.one; clicked => { Api.repair(item.path); } }
             }
         }
     }
 }
 
 export component PermissionsPage inherits Page {
-    title: "Permissions";
     intro: "Finds plugins that only work for one Windows account, or only when your DAW runs as administrator.";
 
-    if !Api.permissions-supported: Paragraph {
-        text: "Permission checks are only needed on Windows, so there's nothing to do here.";
-    }
+    if !Api.permissions-supported: Paragraph { text: "Permission checks are only needed on Windows."; }
 
-    for issue in Api.issues: Card {
-        HorizontalLayout {
-            padding: 16px;
-            spacing: 14px;
-            VerticalLayout {
-                alignment: start;
-                Icon { source: @image-url("../assets/warning.svg"); colorize: Theme.notice; }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 4px;
-                Label { text: "Your plugin folder's permissions need attention"; font-weight: 600; }
-                Paragraph { text: issue.path; font-size: 12px; }
-                Paragraph { text: issue.summary; }
-            }
-            if issue.fixable: VerticalLayout {
-                alignment: center;
-                Btn { text: "Fix folder"; clicked => { Api.fix-folder(issue.path); } }
+    if Api.issues.length > 0: VerticalLayout {
+        spacing: Theme.rows;
+        Heading {
+            title: Api.issues.length == 1 ? "1 plugin folder needs attention" : Api.issues.length + " plugin folders need attention";
+        }
+        Box {
+            for issue[i] in Api.issues: VerticalLayout {
+                spacing: Theme.gap;
+                if i > 0: Rule { }
+                BoxRow {
+                    title: issue.path;
+                    detail: issue.summary;
+                    if issue.fixable: TextButton { text: "Repair"; clicked => { Api.fix-folder(issue.path); } }
+                }
             }
         }
     }
@@ -118,7 +77,7 @@ export component PermissionsPage inherits Page {
         title: Api.locked-plugins.length == 0 ? "No locked plugins"
             : Api.locked-plugins.length == 1 ? "1 locked plugin"
             : Api.locked-plugins.length + " locked plugins";
-        note: Api.locked-plugins.length == 0 ? "Every plugin works for every account on this PC." : "";
+        note: Api.locked-plugins.length == 0 ? "Every plugin works for every account on this PC." : "Some accounts cannot use these plugins.";
         items: Api.locked-plugins;
         one: "Repair";
         all: "Repair all";
@@ -129,7 +88,7 @@ export component PermissionsPage inherits Page {
     if Api.custom-plugins.length > 0: RepairGroup {
         title: Api.custom-plugins.length == 1 ? "1 plugin with its own permissions"
             : Api.custom-plugins.length + " plugins with their own permissions";
-        note: "These work for every account, so resetting them is optional. It makes them follow their folder's permissions.";
+        note: "They work for every account, so resetting them is optional.";
         items: Api.custom-plugins;
         one: "Reset";
         all: "Reset all";
@@ -138,123 +97,18 @@ export component PermissionsPage inherits Page {
 }
 
 export component HistoryPage inherits Page {
-    title: "History";
-    intro: "Every change this app has made. Undo works backwards from the latest one.";
+    intro: "Every change made by this app. Undo works backwards from the latest one.";
     if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
-    if Api.history.length > 0: Card {
-        VerticalLayout {
-            for item[i] in Api.history: VerticalLayout {
-                if i > 0: Divider { }
-                HorizontalLayout {
-                    padding: 14px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 14px;
-                    min-height: 60px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 2px;
-                        Label { text: item.label; font-weight: 500; color: item.undone ? Theme.muted : Theme.text; }
-                        Label { text: item.when + (item.undone ? " · undone" : ""); font-size: 12px; color: Theme.muted; }
-                    }
-                    if item.can-undo: VerticalLayout {
-                        alignment: center;
-                        Btn { text: "Undo"; clicked => { Api.undo(item.index); } }
-                    }
-                }
+    if Api.history.length > 0: Box {
+        for item[i] in Api.history: VerticalLayout {
+            spacing: Theme.gap;
+            if i > 0: Rule { }
+            BoxRow {
+                title: item.label;
+                color: item.undone ? Theme.dim : Theme.text;
+                detail: item.when + (item.undone ? ", undone" : "");
+                if item.can-undo: TextButton { text: "Undo"; clicked => { Api.undo(item.index); } }
             }
-        }
-    }
-}
-
-component FormatSection inherits VerticalLayout {
-    in property <FormatRow> format;
-    spacing: 10px;
-    HorizontalLayout {
-        spacing: 14px;
-        VerticalLayout {
-            alignment: center;
-            Toggle {
-                on: root.format.on;
-                label: "Scan " + root.format.name;
-                toggled => { Api.set-format(root.format.id, !self.on); }
-            }
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Label { text: root.format.name; font-weight: 600; }
-            Paragraph { text: root.format.about; font-size: 12px; }
-        }
-        if root.format.on: VerticalLayout {
-            alignment: center;
-            Btn {
-                text: "Add folder";
-                icon: @image-url("../assets/folder.svg");
-                clicked => { Api.add-folder(root.format.id); }
-            }
-        }
-    }
-    if root.format.on: Card {
-        VerticalLayout {
-            for item[i] in root.format.folders: VerticalLayout {
-                if i > 0: Divider { }
-                HorizontalLayout {
-                    padding: 12px;
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 14px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 2px;
-                        Text { text: item.path; color: Theme.text; font-size: 13px; wrap: char-wrap; }
-                        Label { text: item.note; font-size: 12px; color: Theme.muted; }
-                    }
-                    if item.removable: VerticalLayout {
-                        alignment: center;
-                        Btn { text: "Remove"; clicked => { Api.remove-folder(root.format.id, item.path); } }
-                    }
-                }
-            }
-        }
-    }
-}
-
-export component SettingsPage inherits Page {
-    title: "Settings";
-    VerticalLayout {
-        spacing: 4px;
-        Section { text: "Plugin formats and folders"; }
-        Paragraph { text: "Disabled plugins move to a separate folder right beside the original, so DAWs don't find them."; }
-    }
-    for format in Api.formats: FormatSection { format: format; }
-    if Api.permissions-supported: HorizontalLayout {
-        spacing: 16px;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: 2px;
-            Section { text: "Include 32-bit plugins"; }
-            Paragraph { text: "Also scans the folders for 32-bit plugins. Most current DAWs, including Cubase, can't use these plugins."; }
-        }
-        VerticalLayout {
-            alignment: center;
-            Toggle {
-                on: Api.include-32bit;
-                label: "Include 32-bit plugins";
-                toggled => { Api.set-include-32bit(!self.on); }
-            }
-        }
-    }
-    VerticalLayout {
-        spacing: 8px;
-        Section { text: "About"; }
-        Paragraph { text: "Plugin Manager " + Api.version + ". It reads plugin files but never loads them, so it won't trigger iLok or other licence pop-ups."; }
-        HorizontalLayout {
-            alignment: start;
-            AboutSlint { width: 160px; height: 100px; }
         }
     }
 }

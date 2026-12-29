@@ -1,77 +1,49 @@
-import { Theme, Label, Paragraph, Btn, Toggle } from "theme.slint";
+import { Theme } from "theme.slint";
+import { Label, Paragraph, AccentButton, Group, Box, BoxRow, Rule, Toggle, Dialog } from "controls.slint";
 import { Api } from "types.slint";
 
 // Shown the first time the app starts: which plugin formats to look for.
-export component Welcome inherits Rectangle {
-    background: Theme.window;
-    // Keeps clicks away from the page behind.
-    TouchArea { }
-
-    Rectangle {
-        width: min(560px, parent.width - 48px);
-        height: content.preferred-height;
-        background: Theme.surface;
-        border-radius: 14px;
-        border-width: 1px;
-        border-color: Theme.line;
-
-        content := VerticalLayout {
-            padding: 28px;
-            spacing: 18px;
-            HorizontalLayout {
-                spacing: 14px;
-                Image { source: @image-url("../assets/icon.svg"); width: 44px; height: 44px; }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 2px;
-                    Text { text: "Which plugins do you use?"; color: Theme.text; font-size: 20px; font-weight: 600; }
-                    Paragraph { text: "You can change this at any time in Settings."; }
-                }
-            }
-            VerticalLayout {
-                spacing: 8px;
-                for format in Api.formats: Rectangle {
-                    border-radius: 8px;
-                    border-width: 1px;
-                    border-color: format.on ? Theme.accent-text : Theme.line;
-                    background: format.on ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
-                    touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { Api.set-format(format.id, !format.on); }
+export component Welcome inherits Dialog {
+    title: "Which plugins do you use?";
+    closable: false;
+    shade: Theme.background;
+    Paragraph { text: "You can change this at any time in Settings."; }
+    Box {
+        for format[i] in Api.formats: VerticalLayout {
+            spacing: Theme.gap;
+            if i > 0: Rule { }
+            Rectangle {
+                border-radius: Theme.radius;
+                background: touch.has-hover ? Theme.row-hover : transparent;
+                touch := TouchArea { clicked => { Api.set-format(format.id, !format.on); } }
+                HorizontalLayout {
+                    padding-left: Theme.margin;
+                    padding-right: Theme.margin;
+                    VerticalLayout {
+                        alignment: center;
+                        Toggle {
+                            on: format.on;
+                            label: format.name;
+                            toggled => { Api.set-format(format.id, !format.on); }
+                        }
                     }
-                    HorizontalLayout {
-                        padding: 12px;
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        spacing: 14px;
-                        VerticalLayout {
-                            alignment: center;
-                            Toggle {
-                                on: format.on;
-                                label: format.name;
-                                toggled => { Api.set-format(format.id, !format.on); }
-                            }
-                        }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            Label { text: format.name; font-weight: 600; }
-                            Paragraph { text: format.about; font-size: 12px; }
-                        }
-                        Label { text: format.found; color: Theme.muted; font-size: 12px; overflow: clip; }
+                    BoxRow {
+                        padding-left: Theme.margin;
+                        title: format.name;
+                        detail: format.about + ".";
+                        Label { text: format.found; color: Theme.dim; overflow: clip; }
                     }
                 }
             }
-            HorizontalLayout {
-                alignment: end;
-                Btn {
-                    text: "Continue";
-                    primary: true;
-                    enabled: Api.can-continue;
-                    clicked => { Api.finish-choosing(); }
-                }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Group {
+            AccentButton {
+                text: "Continue";
+                enabled: Api.can-continue;
+                clicked => { Api.finish-choosing(); }
             }
         }
     }

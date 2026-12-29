@@ -83,7 +83,7 @@ impl Store {
             tmp.persist(self.dir.join(file))?;
             Ok(())
         };
-        write().map_err(|e| format!("Couldn't save {file}: {e}"))
+        write().map_err(|e| format!("{file} could not be saved: {e}"))
     }
 
     pub fn settings(&self) -> Settings {

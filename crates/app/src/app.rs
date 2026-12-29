@@ -2,16 +2,17 @@
 //! never freezes; everything else happens here on the main thread.
 
 use crate::selection::Selection;
-use crate::{Api, App, Ask, view};
+use crate::{Api, App, Ask, AskItem, view};
 use futures_channel::oneshot;
 use pm_core::elevate;
 use pm_core::folders;
+use pm_core::format::is_32bit_folder;
 use pm_core::ops::{Op, OpResult, toggle, toggle_replacing};
 use pm_core::recycle;
 use pm_core::scan::{self, ScanResult, scan};
 use pm_core::store::{ExtraFolder, HistoryEntry, Settings, Store, now};
 use pm_core::{FolderIssue, FolderKind, Format, PermStatus, Plugin, PluginFolder};
-use slint::{ComponentHandle, Model};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -218,6 +219,10 @@ impl State {
                 3 => by_text(view::category(a), view::category(b)),
                 4 => by_text(view::text(&a.meta.version), view::text(&b.meta.version)),
                 5 => by_text(view::text(&a.meta.sdk_version), view::text(&b.meta.sdk_version)),
+                7 => {
+                    let rank = |p: &Plugin| (p.perm.needs_repair(), self.copies.contains_key(&p.path), is_32bit_folder(&p.root));
+                    if down { rank(a).cmp(&rank(b)) } else { rank(b).cmp(&rank(a)) }
+                }
                 6 if down => b.format.cmp(&a.format),
                 6 => a.format.cmp(&b.format),
                 _ => by_text(a.name(), b.name()),
@@ -241,6 +246,10 @@ async fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
         let _ = tx.send(work());
     });
     rx.await.ok()
+}
+
+fn named(name: String) -> AskItem {
+    AskItem { name: name.into(), detail: Default::default() }
 }
 
 impl Ctx {
@@ -275,13 +284,13 @@ impl Ctx {
         let _ = slint::spawn_local(work(self.clone()));
     }
 
-    async fn confirm(&self, title: &str, items: &str, body: &str, action: &str) -> bool {
+    async fn confirm(&self, title: &str, items: Vec<AskItem>, body: &str, action: &str) -> bool {
         let (tx, rx) = oneshot::channel();
         self.state.borrow_mut().answer = Some(tx);
         self.api(|api| {
             api.set_ask(Ask {
                 title: title.into(),
-                items: items.into(),
+                items: ModelRc::new(VecModel::from(items)),
                 body: body.into(),
                 action: action.into(),
             });
@@ -422,12 +431,12 @@ impl Ctx {
     /// Asks before the other copies of these plugins go to the Recycle Bin. `applying` is true
     /// when that's part of enabling or disabling them.
     async fn confirm_removal(&self, kept: &[PathBuf], applying: bool) -> bool {
-        let mut items: Vec<String> = {
+        let mut items: Vec<AskItem> = {
             let s = self.state.borrow();
             let pairs = kept.iter().filter_map(|p| s.find(p)).filter_map(|p| Some((p, s.other_copy(p)?)));
             pairs.map(|(p, other)| view::keeping(p, other, applying)).collect()
         };
-        items.sort_by(|a, b| view::natural(a, b));
+        items.sort_by(|a, b| view::natural(&a.name, &b.name));
         let title = match items.len() {
             0 => return true,
             1 => "Remove duplicate plugin?".to_string(),
@@ -435,8 +444,8 @@ impl Ctx {
         };
         let undo = if recycle::CAN_RESTORE { " and can be restored from History" } else { "" };
         let what = if items.len() == 1 { "The removed copy is" } else { "Removed copies are" };
-        let body = format!("{what} moved to the {}{undo}. Close your DAW before continuing.", recycle::NAME);
-        self.confirm(&title, &items.join("\n"), &body, if applying { "Apply changes" } else { "Remove" }).await
+        let body = format!("{what} moved to the {}{undo}.\nClose your DAW before continuing.", recycle::NAME);
+        self.confirm(&title, items, &body, if applying { "Apply changes" } else { "Remove" }).await
     }
 
     /// Keeps these plugins as they are, and removes their other copies.
@@ -493,16 +502,16 @@ impl Ctx {
         let names: Vec<String> = jobs.iter().map(|j| j.0.clone()).collect();
         let title = match names.len() {
             0 => return,
-            1 => "Repair this plugin's permissions?".to_string(),
+            1 => "Repair plugin permissions?".to_string(),
             n => format!("Repair permissions for {n} plugins?"),
         };
         let yes = self
             .confirm(
                 &title,
-                &names.join("\n"),
-                "This clears permissions set on the plugin itself, so it follows its folder's instead. \
-                 The current ones are saved first, so you can undo this from History. \
-                 Close your DAW before you start.",
+                names.into_iter().map(named).collect(),
+                "Permissions set on the plugin itself are cleared, so it follows its folder. \
+                 The current ones are saved first and can be restored from History.\n\
+                 Close your DAW before continuing.",
                 "Repair",
             )
             .await;
@@ -514,18 +523,18 @@ impl Ctx {
     async fn fix_folder(&self, path: PathBuf) {
         let yes = self
             .confirm(
-                "Fix this folder's permissions?",
-                &path.display().to_string(),
-                "Every account will still be able to use your plugins, but adding, replacing or deleting \
-                 them will need an administrator's approval, which is how Windows sets it up. \
-                 Plugins that follow this folder's permissions change with it. You can undo this from History.",
-                "Fix folder",
+                "Repair folder permissions?",
+                vec![named(path.display().to_string())],
+                "Every account can still use your plugins, but adding, replacing or deleting them needs \
+                 approval from an administrator, as Windows sets it up by default.\n\
+                 Plugins that follow the permissions of this folder change with it. This can be undone from History.",
+                "Repair",
             )
             .await;
         if yes {
             let name = path.display().to_string();
             self.change(vec![(name, Op::RepairFolder { root: path })], |d| {
-                format!("Fixed permissions for {}", view::list(d))
+                format!("Repaired permissions for {}", view::list(d))
             })
             .await;
         }
@@ -859,7 +868,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let c = ctx.clone();
     api.on_show_in_folder(move |path| {
         if show_in_folder(Path::new(path.as_str())).is_err() {
-            c.say("Couldn't open that folder.", true);
+            c.say("The folder could not be opened.", true);
         }
     });
 
@@ -899,7 +908,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     if let Some(page) = crate::demo::requested() {
         crate::demo::fill(&mut ctx.state.borrow_mut());
         ctx.refresh();
-        ui.set_page(page % 4);
+        ui.set_page(page % 3);
+        ui.set_settings(page == 3);
         if std::env::args().any(|a| a == "--dark") {
             ui.invoke_use_dark();
         }

@@ -1,0 +1,531 @@
+import { Theme } from "theme.slint";
+
+// The parts every screen is made of. Spacing lives here, so screens only stack these.
+
+// One line of text, cut short with "…" when there's no room.
+export component Label inherits VerticalLayout {
+    in property <string> text;
+    in property <color> color: Theme.text;
+    in property <TextHorizontalAlignment> align: left;
+    in property <TextOverflow> overflow: elide;
+    padding-top: -Theme.lift;
+    padding-bottom: Theme.lift;
+    Text {
+        text: root.text;
+        color: root.color;
+        font-size: Theme.font;
+        horizontal-alignment: root.align;
+        vertical-alignment: center;
+        overflow: root.overflow;
+    }
+}
+
+// Text that wraps onto more lines.
+export component Paragraph inherits VerticalLayout {
+    in property <string> text;
+    in property <color> color: Theme.dim;
+    in property <length> size: Theme.font;
+    padding-top: -Theme.lift;
+    padding-bottom: Theme.lift;
+    Text {
+        text: root.text;
+        color: root.color;
+        font-size: root.size;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component Icon inherits VerticalLayout {
+    in property <image> source;
+    in property <color> color: Theme.dim;
+    in property <angle> turn;
+    alignment: center;
+    horizontal-stretch: 0;
+    Image {
+        source: root.source;
+        width: Theme.icon;
+        height: Theme.icon;
+        colorize: root.color;
+        transform-rotation: root.turn;
+    }
+}
+
+// What all buttons share: the highlight, the keyboard and the accessibility details.
+component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> opens-down;      // the down arrow presses it too
+    in property <color> rest: transparent;
+    in property <color> lit-color: Theme.hover;
+    in property <color> down-color: Theme.pressed;
+    out property <bool> lit: enabled && (touch.has-hover || focus.has-focus);
+    callback clicked;
+    height: Theme.control;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Theme.radius;
+    background: enabled && touch.pressed ? down-color : lit ? lit-color : rest;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return || (root.opens-down && e.text == Key.DownArrow)) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    @children
+}
+
+export component TextButton inherits Press {
+    in property <string> text;
+    label: text;
+    HorizontalLayout {
+        padding-left: Theme.margin;
+        padding-right: Theme.margin;
+        Label {
+            text: root.text;
+            overflow: clip;
+            align: center;
+            color: root.enabled ? Theme.text : Theme.dim.with-alpha(45%);
+        }
+    }
+}
+
+// The main action. One per window.
+export component AccentButton inherits Press {
+    in property <string> text;
+    label: text;
+    min-width: 92px;
+    rest: Theme.accent;
+    lit-color: Theme.accent-hover;
+    down-color: Theme.accent-pressed;
+    opacity: root.enabled ? 1 : 0.45;
+    HorizontalLayout {
+        padding-left: Theme.inset;
+        padding-right: Theme.inset;
+        Label { text: root.text; overflow: clip; align: center; color: Theme.on-accent; }
+    }
+}
+
+export component IconButton inherits Press {
+    in property <image> icon;
+    width: Theme.icon + 2 * Theme.margin;
+    HorizontalLayout {
+        alignment: center;
+        Icon { source: root.icon; color: root.lit ? Theme.text : Theme.dim; }
+    }
+    Tooltip {
+        Rectangle {
+            background: Theme.panel;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.line;
+            HorizontalLayout {
+                padding: Theme.gap;
+                padding-left: Theme.margin;
+                padding-right: Theme.margin;
+                Label { text: root.label; overflow: clip; }
+            }
+        }
+    }
+}
+
+// One of a few options side by side.
+export component Choice inherits Press {
+    in property <string> text;
+    in property <int> badge;
+    in property <bool> chosen;
+    label: badge > 0 ? text + ", " + badge : text;
+    accessible-role: tab;
+    accessible-item-selected: chosen;
+    rest: chosen ? Theme.line : transparent;
+    lit-color: chosen ? Theme.line : Theme.hover;
+    HorizontalLayout {
+        padding-left: Theme.margin;
+        padding-right: Theme.margin;
+        spacing: Theme.margin;
+        Label { text: root.text; overflow: clip; color: root.chosen || root.lit ? Theme.text : Theme.dim; }
+        if root.badge > 0: Label { text: root.badge; overflow: clip; color: Theme.warn; }
+    }
+}
+
+// Opens a menu.
+export component MenuButton inherits Press {
+    in property <string> text;
+    in property <string> name;
+    in property <[string]> widest;      // it's as wide as the longest of these, so it never changes width
+    label: name;
+    opens-down: true;
+    accessible-role: combobox;
+    accessible-value: text;
+    HorizontalLayout {
+        padding-left: Theme.margin;
+        padding-right: Theme.tight;
+        spacing: Theme.tight + Theme.margin;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Label { vertical-stretch: 1; text: root.text; }
+            for option in root.widest: Text {
+                height: 0;
+                opacity: 0;
+                text: option;
+                font-size: Theme.font;
+                overflow: clip;
+                accessible-role: none;
+            }
+        }
+        Icon { source: @image-url("../assets/icons/chevron-down.svg"); color: root.lit ? Theme.text : Theme.dim; }
+    }
+}
+
+// A line in a menu, with a check at the current choice.
+export component MenuRow inherits Rectangle {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> chosen;
+    in property <bool> highlighted;
+    callback clicked;
+    height: Theme.row;
+    border-radius: Theme.radius;
+    background: highlighted || touch.has-hover ? Theme.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: text;
+    touch := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: Theme.margin;
+        padding-right: Theme.margin;
+        spacing: Theme.margin;
+        Icon {
+            source: @image-url("../assets/icons/check.svg");
+            color: Theme.accent;
+            visible: root.chosen;
+        }
+        Label { horizontal-stretch: 1; text: root.text; }
+        if root.note != "": Label { text: root.note; overflow: clip; color: Theme.dim; }
+    }
+}
+
+// The surface of dialogs and menus.
+export component Popup inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.radius-dialog;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #00000045;
+}
+
+// A thin outline around controls that belong together.
+export component Group inherits Rectangle {
+    height: Theme.group;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Theme.radius-group;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: Theme.frame;
+        spacing: Theme.gap;
+        @children
+    }
+}
+
+// The same outline around lines of any height.
+export component Box inherits Rectangle {
+    vertical-stretch: 0;
+    border-radius: Theme.radius-group;
+    border-width: 1px;
+    border-color: Theme.line;
+    VerticalLayout {
+        padding: Theme.frame;
+        spacing: Theme.gap;
+        @children
+    }
+}
+
+// Between two parts of a group.
+export component Divider inherits VerticalLayout {
+    horizontal-stretch: 0;
+    padding-top: Theme.leading;
+    padding-bottom: Theme.leading;
+    Rectangle { width: 1px; background: Theme.line; }
+}
+
+// Between two lines of a box.
+export component Rule inherits Rectangle {
+    height: 1px;
+    vertical-stretch: 0;
+    background: Theme.line;
+}
+
+// A line in a box: a name, an explanation below it, and buttons on the right.
+export component BoxRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> detail;
+    in property <color> color: Theme.text;
+    // Keeps the height of a line without buttons.
+    Rectangle { width: 0; min-height: Theme.control; }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        padding: Theme.margin;
+        padding-top: Theme.leading;
+        padding-bottom: Theme.leading;
+        Paragraph { text: root.title; color: root.color; }
+        if root.detail != "": Paragraph { text: root.detail; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        HorizontalLayout {
+            padding-left: Theme.gap;
+            spacing: Theme.gap;
+            @children
+        }
+    }
+}
+
+// A heading and a sentence, with room for buttons on the right.
+export component Heading inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: Theme.between;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Paragraph { text: root.title; color: Theme.heading; }
+        if root.note != "": Paragraph { text: root.note; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: end;
+        @children
+    }
+}
+
+// A message with a button that dismisses it.
+export component Notice inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> bad;
+    callback dismissed;
+    spacing: Theme.between;
+    Paragraph {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: root.bad ? Theme.warn : Theme.text;
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        IconButton {
+            icon: @image-url("../assets/icons/x.svg");
+            label: "Dismiss";
+            clicked => { root.dismissed(); }
+        }
+    }
+}
+
+// An on/off switch. `waiting` rings it while a change hasn't been applied. The keyboard rings it in the text's color.
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> waiting;
+    in property <string> label;
+    callback toggled;
+    width: Theme.switch-width;
+    height: Theme.switch-height;
+    border-radius: self.height / 2;
+    background: on ? Theme.accent : Theme.off;
+    animate background { duration: 120ms; }
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { root.toggled(); }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    if root.waiting || focus.has-focus: Rectangle {
+        x: -4px;
+        y: -4px;
+        width: root.width + 8px;
+        height: root.height + 8px;
+        border-radius: self.height / 2;
+        border-width: 1.5px;
+        border-color: focus.has-focus ? Theme.text : Theme.accent;
+    }
+    Rectangle {
+        x: root.on ? root.width - self.width - 3px : 3px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.on ? Theme.on-accent : Theme.off-knob;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+    TouchArea { clicked => { root.toggled(); } }
+}
+
+// A search field. The outline shows only under the mouse or while typing.
+export component SearchField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited(string);
+    public function focus-input() { input.focus(); }
+    function clear() {
+        input.text = "";
+        root.edited("");
+        input.focus();
+    }
+    height: Theme.control;
+    vertical-stretch: 0;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : touch.has-hover ? Theme.line : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.margin;
+        padding-right: Theme.tight;
+        spacing: Theme.margin;
+        Icon { source: @image-url("../assets/icons/search.svg"); }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            Label {
+                width: 100%;
+                height: 100%;
+                text: root.placeholder;
+                color: Theme.dim;
+                visible: input.text == "";
+            }
+            input := TextInput {
+                x: 0;
+                y: -Theme.lift;
+                width: parent.width;
+                height: parent.height;
+                font-size: Theme.font;
+                color: Theme.text;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Theme.accent.mix(Theme.panel, 40%);
+                selection-foreground-color: Theme.text;
+                accessible-role: text-input;
+                accessible-label: root.placeholder;
+                edited => { root.edited(self.text); }
+            }
+        }
+        Rectangle {
+            width: Theme.icon;
+            visible: input.text != "";
+            accessible-role: button;
+            accessible-label: "Clear search";
+            accessible-action-default => { root.clear(); }
+            clear-focus := FocusScope {
+                enabled: input.text != "";
+                focus-on-click: false;
+                key-pressed(e) => {
+                    if (e.text == " " || e.text == Key.Return) {
+                        root.clear();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            clear-touch := TouchArea { clicked => { root.clear(); } }
+            Icon {
+                width: 100%;
+                height: 100%;
+                source: @image-url("../assets/icons/x.svg");
+                color: clear-touch.has-hover || clear-focus.has-focus ? Theme.text : Theme.dim;
+            }
+        }
+    }
+}
+
+// Darkens the window and shows a title with content below it.
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <bool> closable: true;
+    in property <color> shade: #00000080;
+    in property <length> fixed-height;      // otherwise it fits the content
+    callback closed;
+    background: shade;
+    // Takes the keyboard back when the button that had it is gone.
+    public function refocus() { keys.focus(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape && root.closable) {
+                root.closed();
+                return accept;
+            }
+            // Would go to the window behind.
+            if (e.text == Key.Backtab && self.has-focus) { return accept; }
+            reject
+        }
+        TouchArea { clicked => { if (root.closable) { root.closed(); } } }
+        Popup {
+            width: min(640px, root.width - 2 * Theme.edge);
+            height: min(root.fixed-height > 0 ? root.fixed-height : content.preferred-height, root.height - 2 * Theme.edge);
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            TouchArea { }
+            content := VerticalLayout {
+                padding: Theme.dialog-margin;
+                spacing: Theme.between;
+                HorizontalLayout {
+                    spacing: Theme.between;
+                    min-height: Theme.group;
+                    Paragraph {
+                        horizontal-stretch: 1;
+                        text: root.title;
+                        size: Theme.font-title;
+                        color: Theme.text;
+                    }
+                    if root.closable: VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: start;
+                        Group {
+                            IconButton {
+                                icon: @image-url("../assets/icons/x.svg");
+                                label: "Close";
+                                clicked => { root.closed(); }
+                            }
+                        }
+                    }
+                }
+                @children
+            }
+        }
+        // After the last control, Tab starts again instead of reaching the window behind.
+        FocusScope {
+            width: 0;
+            height: 0;
+            changed has-focus => { if (self.has-focus) { root.refocus(); } }
+        }
+    }
+}

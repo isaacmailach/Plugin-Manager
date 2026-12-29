@@ -1,46 +1,17 @@
 import { ScrollView, Palette } from "std-widgets.slint";
-import { Theme, Label, Paragraph, Icon, Btn, IconBtn, Chip } from "theme.slint";
+import { Theme } from "theme.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Popup, Dialog, Notice } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
 import { Welcome } from "welcome.slint";
-import { PermissionsPage, HistoryPage, SettingsPage } from "pages.slint";
+import { PermissionsPage, HistoryPage } from "pages.slint";
+import { Settings } from "settings.slint";
 
 export { Api }
 
-component NavItem inherits Rectangle {
-    in property <string> text;
-    in property <image> icon;
-    in property <bool> active;
-    in property <int> badge;
-    callback clicked;
-    height: 36px;
-    border-radius: 6px;
-    background: active ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
-    accessible-role: tab;
-    accessible-label: text;
-    accessible-action-default => { root.clicked(); }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 8px;
-        spacing: 10px;
-        VerticalLayout {
-            alignment: center;
-            Icon { source: root.icon; colorize: root.active ? Theme.accent-text : Theme.muted; }
-        }
-        Label { horizontal-stretch: 1; text: root.text; font-weight: root.active ? 600 : 400; }
-        if root.badge > 0: VerticalLayout {
-            alignment: center;
-            Chip { text: root.badge; tint: Theme.notice; back: Theme.notice-back; }
-        }
-    }
-}
-
 export component App inherits Window {
     in-out property <int> page;
+    in-out property <bool> settings;    // the pop-up is open
     // Normally the system decides; the demo uses this to check both.
     public function use-dark() { Palette.color-scheme = ColorScheme.dark; }
     title: "Plugin Manager";
@@ -49,8 +20,9 @@ export component App inherits Window {
     preferred-height: 740px;
     min-width: 820px;
     min-height: 480px;
-    background: Theme.window;
-    default-font-size: 13px;
+    background: Theme.background;
+    default-font-family: "Segoe UI";
+    default-font-size: Theme.font;
     forward-focus: keys;
 
     // Sees every key press first, wherever the cursor is.
@@ -60,181 +32,150 @@ export component App inherits Window {
             // Closing a dialog removes whatever had focus, so take it back.
             if (!self.asking) { self.focus(); }
         }
+        property <bool> choosing: Api.choosing;
+        changed choosing => {
+            if (!self.choosing) { self.focus(); }
+        }
+        property <bool> busy: Api.busy != "";
+        changed busy => {
+            // The button that started it may be gone.
+            if (!self.busy && !root.settings && !Api.asking && !Api.choosing) { self.focus(); }
+        }
+        property <bool> settings: root.settings;
+        changed settings => {
+            if (!self.settings) { self.focus(); }
+        }
         capture-key-pressed(e) => {
             if (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && (e.text == "q" || e.text == "Q")) {
                 Api.quit();
                 return accept;
             }
+            // Nothing can be pressed while the window is covered.
+            if (self.busy) { return accept; }
             reject
         }
 
-        HorizontalLayout {
+        VerticalLayout {
             Rectangle {
-                width: 196px;
-                background: Theme.surface;
-                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
-                VerticalLayout {
-                    padding: 12px;
-                    padding-top: 20px;
-                    spacing: 4px;
-                    alignment: start;
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-bottom: 18px;
-                        spacing: 10px;
-                        Image { source: @image-url("../assets/icon.svg"); width: 26px; height: 26px; }
-                        Label { text: "Plugin Manager"; font-weight: 600; font-size: 14px; }
+                height: Theme.bar;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding: (Theme.bar - Theme.group) / 2;
+                    padding-left: Theme.edge;
+                    padding-right: Theme.edge;
+                    spacing: Theme.between;
+                    Group {
+                        IconButton {
+                            icon: @image-url("../assets/icons/settings.svg");
+                            label: "Settings";
+                            clicked => { root.settings = true; }
+                        }
                     }
-                    NavItem {
-                        text: "Plugins";
-                        icon: @image-url("../assets/plugins.svg");
-                        active: root.page == 0;
-                        clicked => { root.page = 0; }
+                    Group {
+                        Choice { text: "Plugins"; chosen: root.page == 0; clicked => { root.page = 0; } }
+                        if Api.permissions-supported: Choice {
+                            text: "Permissions";
+                            badge: Api.attention;
+                            chosen: root.page == 1;
+                            clicked => { root.page = 1; }
+                        }
+                        Choice { text: "History"; chosen: root.page == 2; clicked => { root.page = 2; } }
                     }
-                    if Api.permissions-supported: NavItem {
-                        text: "Permissions";
-                        icon: @image-url("../assets/shield.svg");
-                        active: root.page == 1;
-                        badge: Api.attention;
-                        clicked => { root.page = 1; }
-                    }
-                    NavItem {
-                        text: "History";
-                        icon: @image-url("../assets/history.svg");
-                        active: root.page == 2;
-                        clicked => { root.page = 2; }
-                    }
-                    NavItem {
-                        text: "Settings";
-                        icon: @image-url("../assets/settings.svg");
-                        active: root.page == 3;
-                        clicked => { root.page = 3; }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.page == 0: Group {
+                        TextButton {
+                            text: "Export list";
+                            enabled: Api.plugins.length > 0;
+                            clicked => { Api.export-list(); }
+                        }
+                        TextButton { text: "Rescan"; clicked => { Api.rescan(); } }
                     }
                 }
             }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                if Api.message != "": Rectangle {
-                    vertical-stretch: 0;
-                    background: Api.message-bad ? Theme.bad-back : Theme.selected;
-                    HorizontalLayout {
-                        padding: 10px;
-                        padding-left: 24px;
-                        padding-right: 16px;
-                        spacing: 12px;
-                        Paragraph {
-                            horizontal-stretch: 1;
-                            vertical-alignment: center;
-                            text: Api.message;
-                            color: Api.message-bad ? Theme.bad : Theme.text;
-                        }
-                        VerticalLayout {
-                            alignment: start;
-                            IconBtn {
-                                icon: @image-url("../assets/close.svg");
-                                label: "Dismiss";
-                                clicked => { Api.message = ""; }
-                            }
-                        }
+            if Api.message != "" && !root.settings: Rectangle {
+                vertical-stretch: 0;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: Theme.edge + Theme.inset;
+                    padding-right: Theme.edge + Theme.frame;
+                    padding-bottom: Theme.between;
+                    Notice {
+                        text: Api.message;
+                        bad: Api.message-bad;
+                        dismissed => { Api.message = ""; }
                     }
                 }
-                Rectangle {
-                    vertical-stretch: 1;
-                    // Kept alive so the search box and filters survive a visit to another page.
-                    PluginsPage {
-                        x: 0;
-                        y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        visible: root.page == 0;
-                        available: root.width - 196px;
-                    }
-                    if root.page == 1: PermissionsPage { x: 0; y: 0; width: parent.width; height: parent.height; }
-                    if root.page == 2: HistoryPage { x: 0; y: 0; width: parent.width; height: parent.height; }
-                    if root.page == 3: SettingsPage { x: 0; y: 0; width: parent.width; height: parent.height; }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                // Kept alive so the search box and filters survive a visit to another page.
+                PluginsPage {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    visible: root.page == 0;
+                    available: root.width;
                 }
+                if root.page == 1: PermissionsPage { x: 0; y: 0; width: parent.width; height: parent.height; }
+                if root.page == 2: HistoryPage { x: 0; y: 0; width: parent.width; height: parent.height; }
             }
         }
 
+        if root.settings: Settings { closed => { root.settings = false; } }
+
         if Api.choosing: Welcome { }
 
-        if Api.asking: Rectangle {
-            background: #00000080;
-            TouchArea { }
-            dialog := Rectangle {
-                width: 460px;
-                height: min(content.preferred-height, root.height - 48px);
-                background: Theme.popup;
-                border-radius: 12px;
+        if Api.asking: Dialog {
+            title: Api.ask.title;
+            closed => { Api.answer(false); }
+            Rectangle {
+                height: min(items.preferred-height, 230px);
+                border-radius: Theme.radius-group;
                 border-width: 1px;
                 border-color: Theme.line;
-                accessible-role: groupbox;
-                accessible-label: Api.ask.title;
-                FocusScope {
-                    init => { self.focus(); }
-                    key-pressed(e) => {
-                        if (e.text == Key.Escape) {
-                            Api.answer(false);
-                            return accept;
+                ScrollView {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height - 2px;
+                    horizontal-scrollbar-policy: always-off;
+                    content-height: items.preferred-height - 2px;
+                    items := VerticalLayout {
+                        width: parent.width;
+                        padding: Theme.inset;
+                        spacing: Theme.rows;
+                        for item in Api.ask.items: VerticalLayout {
+                            Paragraph { text: item.name; color: Theme.text; }
+                            if item.detail != "": Paragraph { text: item.detail; }
                         }
-                        reject
                     }
                 }
-                content := VerticalLayout {
-                    padding: 22px;
-                    spacing: 12px;
-                    Text { text: Api.ask.title; color: Theme.text; font-size: 17px; font-weight: 600; wrap: word-wrap; }
-                    if Api.ask.items != "": Rectangle {
-                        height: min(items.preferred-height + 20px, 150px);
-                        background: Theme.hover;
-                        border-radius: 8px;
-                        ScrollView {
-                            width: 100%;
-                            height: 100%;
-                            content-height: items.preferred-height + 20px;
-                            items := Paragraph {
-                                x: 12px;
-                                y: 10px;
-                                width: parent.width - 28px;
-                                text: Api.ask.items;
-                                color: Theme.text;
-                            }
-                        }
-                    }
-                    Paragraph { text: Api.ask.body; }
-                    HorizontalLayout {
-                        alignment: end;
-                        padding-top: 6px;
-                        spacing: 8px;
-                        Btn { text: "Cancel"; clicked => { Api.answer(false); } }
-                        Btn { text: Api.ask.action; primary: true; clicked => { Api.answer(true); } }
-                    }
+            }
+            Paragraph { text: Api.ask.body; }
+            HorizontalLayout {
+                alignment: end;
+                Group {
+                    TextButton { text: "Cancel"; clicked => { Api.answer(false); } }
+                    AccentButton { text: Api.ask.action; clicked => { Api.answer(true); } }
                 }
             }
         }
 
         if Api.busy != "": Rectangle {
-            background: #00000059;
+            background: #00000080;
             TouchArea { mouse-cursor: wait; }
-            Rectangle {
-                width: 300px;
-                height: 72px;
-                background: Theme.popup;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: Theme.line;
+            Popup {
+                width: 340px;
+                height: Theme.icon + 2 * Theme.dialog-margin;
                 HorizontalLayout {
-                    padding: 20px;
-                    spacing: 14px;
-                    VerticalLayout {
-                        alignment: center;
-                        Icon {
-                        source: @image-url("../assets/spinner.svg");
-                        width: 24px;
-                        height: 24px;
-                        colorize: Theme.accent-text;
-                        transform-rotation: mod(animation-tick(), 1s) / 1s * 360deg;
-                    }
+                    padding-left: Theme.dialog-margin;
+                    padding-right: Theme.dialog-margin;
+                    spacing: Theme.between;
+                    Icon {
+                        source: @image-url("../assets/icons/loader-circle.svg");
+                        color: Theme.accent;
+                        turn: mod(animation-tick(), 1s) / 1s * 360deg;
                     }
                     Label { horizontal-stretch: 1; text: Api.busy; }
                 }
