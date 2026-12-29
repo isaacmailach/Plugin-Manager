@@ -159,12 +159,10 @@ component HeaderCell inherits Rectangle {
 
 component Row inherits Rectangle {
     in property <PluginRow> item;
-    in property <bool> last;
     callback picked();
     property <bool> ctrl;
     property <bool> shift;
-    // Leaves room below the last one for the scroll bar.
-    height: Theme.row + (last && Columns.hidden >= 1px ? Theme.between : 0px);
+    height: Theme.row;
     accessible-role: list-item;
     accessible-label: item.name;
     accessible-item-selectable: true;
@@ -172,9 +170,7 @@ component Row inherits Rectangle {
     accessible-action-default => { Api.select(root.item.path, false, false); }
     Rectangle {
         x: Theme.edge;
-        y: 0;
         width: Columns.row;
-        height: Theme.row;
         border-radius: Theme.radius;
         background: root.item.selected ? Theme.line : touch.has-hover ? Theme.row-hover : transparent;
         touch := TouchArea {
@@ -369,6 +365,7 @@ component GroupPanel inherits Panel {
 
 export component PluginsPage inherits Rectangle {
     in-out property <length> available <=> Columns.window;
+    in property <length> bottom;        // of the window
 
     VerticalLayout {
         Rectangle {
@@ -416,7 +413,7 @@ export component PluginsPage inherits Rectangle {
                                     selected => { Api.filter-format(self.current-index); }
                                 }
                                 if Api.many-formats: Divider { }
-                                VendorPicker { }
+                                VendorPicker { bottom: root.bottom; }
                             }
                         }
                     }
@@ -466,8 +463,10 @@ export component PluginsPage inherits Rectangle {
                             reject
                         }
                         list := ListView {
+                            y: 0;
                             width: 100%;
-                            height: 100%;
+                            // Ends above the scroll bar, so it never crosses a line of text.
+                            height: parent.height - (across.visible ? across.height : 0px);
                             vertical-scrollbar-policy: always-off;
                             horizontal-scrollbar-policy: always-off;
                             content-width: Columns.list + Columns.hidden;
@@ -475,18 +474,17 @@ export component PluginsPage inherits Rectangle {
                             property <length> hidden: Columns.hidden;
                             // Follows when the columns get narrower or the list gets wider.
                             changed hidden => { self.content-x = Columns.offset; }
-                            for entry[i] in Api.plugins: Row {
+                            for entry in Api.plugins: Row {
                                 x: -list.content-x;
                                 width: Columns.list;
                                 item: entry;
-                                last: i == Api.plugins.length - 1;
                                 picked => { list-keys.focus(); }
                             }
                         }
                         ScrollBar {
                             x: parent.width - self.width;
                             y: 0;
-                            height: parent.height - (across.visible ? across.height : 0px);
+                            height: list.height;
                             page: list.visible-height;
                             content: list.content-height;
                             position <=> list.content-y;

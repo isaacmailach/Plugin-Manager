@@ -120,6 +120,7 @@ export component App inherits Window {
                     height: parent.height;
                     visible: root.page == 0;
                     available: root.width;
+                    bottom: root.height;
                 }
                 if root.page == 1: PermissionsPage { x: 0; y: 0; width: parent.width; height: parent.height; }
                 if root.page == 2: HistoryPage { x: 0; y: 0; width: parent.width; height: parent.height; }
@@ -146,7 +147,10 @@ export component App inherits Window {
                 }
             }
             Rectangle {
-                height: min(items.preferred-height, 230px);
+                // Gets shorter in a small window.
+                min-height: min(self.preferred-height, 90px);
+                preferred-height: min(items.preferred-height + 2px, 230px);
+                max-height: self.preferred-height;
                 border-radius: Theme.radius-group;
                 border-width: 1px;
                 border-color: Theme.line;
@@ -177,7 +181,7 @@ export component App inherits Window {
         }
 
         if Api.busy != "": Fade {
-            background: #00000080;
+            background: Theme.shade;
             TouchArea { mouse-cursor: wait; }
             Popup {
                 width: 340px;

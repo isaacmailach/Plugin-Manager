@@ -243,7 +243,7 @@ export component Popup inherits Rectangle {
     border-color: Theme.line;
     drop-shadow-offset-y: 3px;
     drop-shadow-blur: 14px;
-    drop-shadow-color: #00000045;
+    drop-shadow-color: Theme.shadow;
 }
 
 // A thin outline around controls that belong together.
@@ -487,7 +487,7 @@ export component SearchField inherits Rectangle {
 export component Dialog inherits Fade {
     in property <string> title;
     in property <bool> closable: true;
-    in property <color> shade: #00000080;
+    in property <color> shade: Theme.shade;
     in property <length> fixed-height;      // otherwise it fits the content
     callback closed;
     background: shade;
@@ -594,6 +594,8 @@ export component Scroll inherits Rectangle {
     view := ScrollView {
         width: 100%;
         height: 100%;
+        // Or one long word would make everything wider than the space there is.
+        content-width: self.visible-width;
         vertical-scrollbar-policy: always-off;
         horizontal-scrollbar-policy: always-off;
         @children

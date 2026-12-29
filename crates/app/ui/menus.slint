@@ -85,6 +85,7 @@ export component Dropdown inherits MenuButton {
 
 // The manufacturer menu, with a search field and plugin counts.
 export component VendorPicker inherits MenuButton {
+    in property <length> bottom;        // of the window; a menu that passes it would move up over its button
     property <int> highlighted;
     property <bool> moved;      // with the arrow keys; until then only the check marks a choice
     open: popup.is-open;
@@ -110,7 +111,7 @@ export component VendorPicker inherits MenuButton {
         x: root.width - self.width + Theme.edge + Theme.frame;
         y: root.height + Theme.frame;
         width: 300px + 2 * Theme.edge;
-        height: 380px;
+        height: min(380px, root.bottom - root.absolute-position.y - self.y);
         close-policy: PopupClosePolicy.close-on-click-outside;
 
         Surround {

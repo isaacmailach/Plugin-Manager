@@ -437,7 +437,11 @@ fn when(seconds: u64) -> String {
 
 /// Makes a long path wrap after its separators instead of in the middle of a name.
 fn breakable(path: &str) -> String {
-    path.replace(' ', "\u{a0}").replace('\\', "\\\u{200b}").replace('/', "/\u{200b}")
+    let part = |part: &str| match part.chars().count() {
+        0..=36 => part.replace(' ', "\u{a0}") + "\u{200b}",
+        _ => part.to_string(), // longer than a line, so it has to break somewhere
+    };
+    path.split_inclusive(['\\', '/']).map(part).collect()
 }
 
 fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
