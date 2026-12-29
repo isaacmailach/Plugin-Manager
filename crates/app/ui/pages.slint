@@ -1,11 +1,9 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Divider, Heading } from "controls.slint";
+import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Divider, Scroll, Heading } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
-component Page inherits ScrollView {
+component Page inherits Scroll {
     in property <string> intro;
-    horizontal-scrollbar-policy: always-off;
     HorizontalLayout {
         alignment: center;
         VerticalLayout {

@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, MenuButton, MenuRow, Fade, Popup, Rule, SearchField } from "controls.slint";
+import { Label, MenuButton, MenuRow, Fade, Popup, Rule, SearchField, ScrollBar } from "controls.slint";
 import { Api } from "types.slint";
 
 // Around a menu, so its shadow isn't cut off. A click there closes the menu.
@@ -160,6 +160,8 @@ export component VendorPicker inherits MenuButton {
                         list := ListView {
                             width: 100%;
                             height: 100%;
+                            vertical-scrollbar-policy: always-off;
+                            horizontal-scrollbar-policy: always-off;
                             for item[i] in Api.vendors: Rectangle {
                                 height: Theme.row;
                                 MenuRow {
@@ -173,6 +175,14 @@ export component VendorPicker inherits MenuButton {
                                     clicked => { root.choose(i); }
                                 }
                             }
+                        }
+                        ScrollBar {
+                            x: parent.width - self.width;
+                            y: 0;
+                            height: 100%;
+                            page: list.visible-height;
+                            content: list.content-height;
+                            position <=> list.content-y;
                         }
                         if Api.vendors.length == 0: Label {
                             text: "No manufacturers match.";

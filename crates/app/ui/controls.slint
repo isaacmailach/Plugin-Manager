@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Glyph, Icons } from "icons.slint";
 
@@ -544,5 +545,65 @@ export component Dialog inherits Fade {
             height: 0;
             changed has-focus => { if (self.has-focus) { root.refocus(); } }
         }
+    }
+}
+
+// The theme's scroll bar, over the edge of what it scrolls. The wheel goes to the list below it.
+export component ScrollBar inherits TouchArea {
+    in property <bool> horizontal;
+    in property <length> page;
+    in property <length> content;
+    in-out property <length> position;      // 0 at the start, negative after it
+    property <length> most: max(0px, content - page);
+    property <length> track: (horizontal ? root.width : root.height) - 2 * Theme.leading;
+    property <length> thumb: clamp(track * (page / max(1px, content)), min(24px, track), track);
+    property <length> place: Theme.leading + (track - thumb) * (-position / max(1px, most));
+    property <length> from;
+    property <bool> active: self.has-hover || self.pressed;
+    property <length> thickness: active ? 6px : 3px;
+    property <color> shade: active ? Theme.dim : Theme.off;
+    animate thickness, shade { duration: Theme.quick; easing: ease-out; }
+    width: Theme.inset;
+    height: Theme.inset;
+    visible: most >= 1px;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) { root.from = root.position; }
+    }
+    moved => {
+        if (self.pressed) {
+            root.position = clamp(
+                root.from - (root.horizontal ? self.mouse-x - self.pressed-x : self.mouse-y - self.pressed-y)
+                    * (root.most / max(1px, root.track - root.thumb)),
+                -root.most, 0px);
+        }
+    }
+    Rectangle {
+        x: root.horizontal ? root.place : root.width - self.width - Theme.leading / 2;
+        y: root.horizontal ? root.height - self.height - Theme.leading / 2 : root.place;
+        width: root.horizontal ? root.thumb : root.thickness;
+        height: root.horizontal ? root.thickness : root.thumb;
+        border-radius: root.thickness / 2;
+        background: root.shade;
+    }
+}
+
+// Scrolls up and down.
+export component Scroll inherits Rectangle {
+    vertical-stretch: 1;
+    horizontal-stretch: 1;
+    view := ScrollView {
+        width: 100%;
+        height: 100%;
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        @children
+    }
+    ScrollBar {
+        x: parent.width - self.width;
+        y: 0;
+        height: 100%;
+        page: view.visible-height;
+        content: view.content-height;
+        position <=> view.content-y;
     }
 }

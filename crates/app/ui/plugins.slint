@@ -1,20 +1,56 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar } from "controls.slint";
 import { Api, PluginRow } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
 // Shared by the header and the rows, so they always line up.
+// The switch and the name stay in place, and the other columns scroll sideways when they don't fit.
 global Columns {
-    out property <length> toggle: 40px;       // room for "On" and the arrow
-    out property <length> name: 140px;       // at least
-    out property <length> format: 68px;
+    out property <length> toggle: 40px;         // room for "On" and the arrow
+    out property <length> name-least: 140px;
     out property <length> vendor: 150px;
     out property <length> category: 120px;
+    out property <length> format: 68px;
     out property <length> version: 76px;
-    out property <length> vst: 60px;
-    out property <length> status: 128px;
+    out property <length> vst: 52px;
+    out property <length> status-least: 112px;
+
+    // Measured from the window, because measuring the list itself would be circular.
+    in-out property <length> window;
+    out property <length> list: window - (Api.group.count > 0 ? Theme.details : 0px);
+    out property <length> row: list - 2 * Theme.edge;
+
+    // The columns after the name, and the space around them.
+    property <length> others: Theme.between / 2 + vendor + category + version + vst + status-least + Theme.inset
+        + 4 * Theme.between + (Api.many-formats ? format + Theme.between : 0px);
+    property <length> before-name: Theme.inset + toggle + 1.5 * Theme.between;
+    property <length> space: row - before-name - others;    // left for the name if nothing scrolls
+    out property <length> name: max(name-least, space);
+
+    out property <length> fixed: before-name + name;        // the part that stays in place
+    out property <length> moving: max(others, row - fixed);
+    out property <length> hidden: max(0px, fixed + moving - row);     // how far the list can scroll sideways
+    in-out property <length> scrolled;                      // zero or less, like the list's own position
+    out property <length> offset: clamp(scrolled, -hidden, 0px);
+}
+
+// The part of the header or of a row that scrolls sideways.
+component Moving inherits Rectangle {
+    x: Columns.fixed;
+    width: Columns.row - Columns.fixed;
+    clip: true;
+    HorizontalLayout {
+        x: Columns.offset;
+        width: Columns.moving;
+        height: 100%;
+        padding-left: Theme.between / 2;
+        padding-right: Theme.inset;
+        spacing: Theme.between;
+        @children
+    }
+    if Columns.offset < 0px: Rectangle { x: 0; width: 1px; background: Theme.line; }
 }
 
 component HeaderCell inherits Rectangle {
@@ -58,13 +94,12 @@ component HeaderCell inherits Rectangle {
 
 component Row inherits Rectangle {
     in property <PluginRow> item;
-    in property <bool> show-vendor;
-    in property <bool> show-category;
-    in property <bool> show-vst;
+    in property <bool> last;
     callback picked();
     property <bool> ctrl;
     property <bool> shift;
-    height: Theme.row;
+    // Leaves room below the last one for the scroll bar.
+    height: Theme.row + (last && Columns.hidden >= 1px ? Theme.between : 0px);
     accessible-role: list-item;
     accessible-label: item.name;
     accessible-item-selectable: true;
@@ -72,7 +107,9 @@ component Row inherits Rectangle {
     accessible-action-default => { Api.select(root.item.path, false, false); }
     Rectangle {
         x: Theme.edge;
-        width: parent.width - 2 * Theme.edge;
+        y: 0;
+        width: Columns.row;
+        height: Theme.row;
         border-radius: Theme.radius;
         background: root.item.selected ? Theme.line : touch.has-hover ? Theme.row-hover : transparent;
         touch := TouchArea {
@@ -88,8 +125,10 @@ component Row inherits Rectangle {
             }
         }
         HorizontalLayout {
+            x: 0;
+            width: Columns.fixed;
             padding-left: Theme.inset;
-            padding-right: Theme.inset;
+            padding-right: Theme.between / 2;
             spacing: Theme.between;
             Rectangle {
                 width: Columns.toggle;
@@ -102,17 +141,18 @@ component Row inherits Rectangle {
                 }
             }
             Label {
-                horizontal-stretch: 1;
-                min-width: Columns.name;
+                width: Columns.name;
                 text: root.item.name;
                 color: root.item.enabled ? Theme.text : Theme.dim;
             }
-            if root.show-vendor: Label { width: Columns.vendor; text: root.item.vendor; color: Theme.dim; }
-            if root.show-category: Label { width: Columns.category; text: root.item.category; color: Theme.dim; }
+        }
+        Moving {
+            Label { width: Columns.vendor; text: root.item.vendor; color: Theme.dim; }
+            Label { width: Columns.category; text: root.item.category; color: Theme.dim; }
             if Api.many-formats: Label { width: Columns.format; text: root.item.format; color: Theme.dim; }
             Label { width: Columns.version; text: root.item.version; color: Theme.dim; }
-            if root.show-vst: Label { width: Columns.vst; text: root.item.vst; color: Theme.dim; }
-            Label { width: Columns.status; text: root.item.status; color: root.item.problem ? Theme.warn : Theme.dim; }
+            Label { width: Columns.vst; text: root.item.vst; color: Theme.dim; }
+            Label { horizontal-stretch: 1; text: root.item.status; color: root.item.problem ? Theme.warn : Theme.dim; }
         }
     }
 }
@@ -154,9 +194,7 @@ component Panel inherits Rectangle {
                 }
             }
         }
-        ScrollView {
-            vertical-stretch: 1;
-            horizontal-scrollbar-policy: always-off;
+        Scroll {
             VerticalLayout {
                 alignment: start;
                 padding-right: Theme.edge;
@@ -265,17 +303,7 @@ component GroupPanel inherits Panel {
 }
 
 export component PluginsPage inherits Rectangle {
-    // Measured from the window, because measuring the list itself would be circular.
-    in property <length> available;
-    // In a small window the details cover part of the list instead of squeezing it.
-    property <bool> overlay: available < Theme.details + 620px;
-    property <length> list-width: available - (Api.group.count > 0 && !overlay ? Theme.details : 0px);
-    // What the list needs without the columns that can be left out.
-    property <length> base: 2 * Theme.edge + 2 * Theme.inset + Columns.toggle + Columns.name + Columns.version + Columns.status
-        + 3 * Theme.between + (Api.many-formats ? Columns.format + Theme.between : 0px);
-    property <bool> show-vendor: list-width >= base + Columns.vendor + Theme.between;
-    property <bool> show-category: list-width >= base + Columns.vendor + Columns.category + 2 * Theme.between;
-    property <bool> show-vst: list-width >= base + Columns.vendor + Columns.category + Columns.vst + 3 * Theme.between;
+    in-out property <length> available <=> Columns.window;
 
     VerticalLayout {
         Rectangle {
@@ -286,51 +314,70 @@ export component PluginsPage inherits Rectangle {
                     HorizontalLayout {
                         padding: Theme.edge;
                         padding-bottom: Theme.rows;
-                        spacing: Theme.between;
-                        Group {
-                            horizontal-stretch: 1;
-                            search := SearchField {
-                                horizontal-stretch: 1;
-                                min-width: 120px;
-                                placeholder: "Search plugins";
-                                edited(t) => { Api.filter(t, status.current-index); }
+                        vertical-stretch: 0;
+                        // The filters go below the search field when they don't fit beside it.
+                        Rectangle {
+                            property <bool> stacked: self.width < filters.width + Theme.between + 160px;
+                            height: stacked ? 2 * Theme.group + Theme.rows : Theme.group;
+                            Group {
+                                x: 0;
+                                y: 0;
+                                width: parent.width - (parent.stacked ? 0px : filters.width + Theme.between);
+                                search := SearchField {
+                                    horizontal-stretch: 1;
+                                    placeholder: "Search plugins";
+                                    edited(t) => { Api.filter(t, status.current-index); }
+                                }
                             }
-                        }
-                        Group {
-                            status := Dropdown {
-                                name: "Show";
-                                // Plugins can only be locked on Windows.
-                                model: Api.permissions-supported
-                                    ? ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates", "Locked"]
-                                    : ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates"];
-                                counts: Api.status-counts;
-                                selected => { Api.filter(search.text, self.current-index); }
+                            filters := Group {
+                                x: parent.stacked ? 0px : parent.width - self.width;
+                                y: parent.height - self.height;
+                                width: self.preferred-width;
+                                status := Dropdown {
+                                    name: "Show";
+                                    // Plugins can only be locked on Windows.
+                                    model: Api.permissions-supported
+                                        ? ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates", "Locked"]
+                                        : ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates"];
+                                    counts: Api.status-counts;
+                                    selected => { Api.filter(search.text, self.current-index); }
+                                }
+                                Divider { }
+                                if Api.many-formats: Dropdown {
+                                    name: "Format";
+                                    model: Api.format-options;
+                                    counts: Api.format-counts;
+                                    current-index <=> Api.format-index;
+                                    selected => { Api.filter-format(self.current-index); }
+                                }
+                                if Api.many-formats: Divider { }
+                                VendorPicker { }
                             }
-                            Divider { }
-                            if Api.many-formats: Dropdown {
-                                name: "Format";
-                                model: Api.format-options;
-                                counts: Api.format-counts;
-                                current-index <=> Api.format-index;
-                                selected => { Api.filter-format(self.current-index); }
-                            }
-                            if Api.many-formats: Divider { }
-                            VendorPicker { }
                         }
                     }
-                    HorizontalLayout {
+                    Rectangle {
                         height: Theme.row;
-                        padding-left: Theme.edge + Theme.inset;
-                        padding-right: Theme.edge + Theme.inset;
-                        spacing: Theme.between;
-                        HeaderCell { width: Columns.toggle; text: "On"; column: 0; }
-                        HeaderCell { horizontal-stretch: 1; min-width: Columns.name; text: "Name"; column: 1; }
-                        if root.show-vendor: HeaderCell { width: Columns.vendor; text: "Manufacturer"; column: 2; }
-                        if root.show-category: HeaderCell { width: Columns.category; text: "Category"; column: 3; }
-                        if Api.many-formats: HeaderCell { width: Columns.format; text: "Format"; column: 6; }
-                        HeaderCell { width: Columns.version; text: "Version"; column: 4; }
-                        if root.show-vst: HeaderCell { width: Columns.vst; text: "VST"; column: 5; }
-                        HeaderCell { width: Columns.status; text: "Status"; column: 7; }
+                        Rectangle {
+                            x: Theme.edge;
+                            width: Columns.row;
+                            HorizontalLayout {
+                                x: 0;
+                                width: Columns.fixed;
+                                padding-left: Theme.inset;
+                                padding-right: Theme.between / 2;
+                                spacing: Theme.between;
+                                HeaderCell { width: Columns.toggle; text: "On"; column: 0; }
+                                HeaderCell { width: Columns.name; text: "Name"; column: 1; }
+                            }
+                            Moving {
+                                HeaderCell { width: Columns.vendor; text: "Manufacturer"; column: 2; }
+                                HeaderCell { width: Columns.category; text: "Category"; column: 3; }
+                                if Api.many-formats: HeaderCell { width: Columns.format; text: "Format"; column: 6; }
+                                HeaderCell { width: Columns.version; text: "Version"; column: 4; }
+                                HeaderCell { width: Columns.vst; text: "VST"; column: 5; }
+                                HeaderCell { horizontal-stretch: 1; text: "Status"; column: 7; }
+                            }
+                        }
                     }
                     HorizontalLayout {
                         padding-left: Theme.edge;
@@ -352,16 +399,41 @@ export component PluginsPage inherits Rectangle {
                             }
                             reject
                         }
-                        if Api.plugins.length > 0: ListView {
+                        list := ListView {
                             width: 100%;
                             height: 100%;
-                            for entry in Api.plugins: Row {
+                            vertical-scrollbar-policy: always-off;
+                            horizontal-scrollbar-policy: always-off;
+                            content-width: Columns.list + Columns.hidden;
+                            content-x <=> Columns.scrolled;
+                            property <length> hidden: Columns.hidden;
+                            // Follows when the columns get narrower or the list gets wider.
+                            changed hidden => { self.content-x = Columns.offset; }
+                            for entry[i] in Api.plugins: Row {
+                                x: -list.content-x;
+                                width: Columns.list;
                                 item: entry;
-                                show-vendor: root.show-vendor;
-                                show-category: root.show-category;
-                                show-vst: root.show-vst;
+                                last: i == Api.plugins.length - 1;
                                 picked => { list-keys.focus(); }
                             }
+                        }
+                        ScrollBar {
+                            x: parent.width - self.width;
+                            y: 0;
+                            height: parent.height - (across.visible ? across.height : 0px);
+                            page: list.visible-height;
+                            content: list.content-height;
+                            position <=> list.content-y;
+                        }
+                        across := ScrollBar {
+                            horizontal: true;
+                            // As wide as the table.
+                            x: Theme.edge - Theme.leading;
+                            y: parent.height - self.height;
+                            width: Columns.row + 2 * Theme.leading;
+                            page: list.visible-width;
+                            content: list.content-width;
+                            position <=> list.content-x;
                         }
                         if Api.plugins.length == 0 && Api.busy == "": Label {
                             width: 100%;
@@ -374,19 +446,8 @@ export component PluginsPage inherits Rectangle {
                         }
                     }
                 }
-                if Api.group.count == 1 && !root.overlay: DetailsPanel { }
-                if Api.group.count > 1 && !root.overlay: GroupPanel { }
-            }
-            if Api.group.count > 0 && root.overlay: Rectangle {
-                x: parent.width - Theme.details;
-                y: 0;
-                width: Theme.details;
-                height: parent.height;
-                Rectangle { x: -1px; width: 1px; background: Theme.line; }
-                // Keeps clicks away from the list underneath.
-                TouchArea { }
-                if Api.group.count == 1: DetailsPanel { height: 100%; }
-                if Api.group.count > 1: GroupPanel { height: 100%; }
+                if Api.group.count == 1: DetailsPanel { }
+                if Api.group.count > 1: GroupPanel { }
             }
         }
         Rectangle {

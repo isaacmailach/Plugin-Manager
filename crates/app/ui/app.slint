@@ -1,7 +1,7 @@
-import { ScrollView, Palette } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Fade, Popup, Dialog, Notice } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Fade, Popup, Dialog, Notice, Scroll } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -150,13 +150,11 @@ export component App inherits Window {
                 border-radius: Theme.radius-group;
                 border-width: 1px;
                 border-color: Theme.line;
-                ScrollView {
+                Scroll {
                     x: 1px;
                     y: 1px;
                     width: parent.width - 2px;
                     height: parent.height - 2px;
-                    horizontal-scrollbar-policy: always-off;
-                    content-height: items.preferred-height - 2px;
                     items := VerticalLayout {
                         width: parent.width;
                         padding: Theme.inset;
