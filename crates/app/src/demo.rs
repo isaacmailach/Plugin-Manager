@@ -71,7 +71,7 @@ pub fn fill(s: &mut State) {
     s.copies = pm_core::scan::copies(&s.plugins);
     s.issues = vec![FolderIssue {
         path: root.clone(),
-        summary: "Everyone can change or replace your plugins without an administrator's approval.".into(),
+        summary: "Everyone can change or replace your plugins without approval from an administrator.".into(),
         fixable: true,
     }];
     s.pending = [root.join("Moraine.vst3"), root.join("Ironwood Drums.vst3")].into();

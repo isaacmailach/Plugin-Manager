@@ -46,7 +46,7 @@ impl Format {
         match self {
             Format::Vst3 => "The most common format, used by nearly every DAW",
             Format::Clap => "A newer open format, used by Bitwig, Reaper and FL Studio",
-            Format::Au => "Apple's format, used by Logic, GarageBand and most Mac DAWs",
+            Format::Au => "The Apple format, used by Logic, GarageBand and most Mac DAWs",
             Format::Aax => "Only used by Pro Tools",
             Format::Lv2 => "An open format, mostly used on Linux",
         }

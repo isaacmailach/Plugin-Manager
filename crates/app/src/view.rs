@@ -1,7 +1,7 @@
 //! Turns the app's state into the words and rows on screen.
 
 use crate::app::{State, update_model};
-use crate::{Api, Details, FolderRow, FormatRow, HistoryRow, Group, InfoLine, IssueRow, PluginRow, RepairRow, VendorRow};
+use crate::{Api, AskItem, Details, FolderRow, FormatRow, HistoryRow, Group, InfoLine, IssueRow, PluginRow, RepairRow, VendorRow};
 use chrono::{Local, TimeZone};
 use pm_core::format::is_32bit_folder;
 use pm_core::ops::Op;
@@ -75,9 +75,9 @@ pub fn op_name(op: &Op) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// "Name: keep version 2.1 (enabled), remove version 2.0 (disabled)", for choosing between two
-/// copies. If the kept one also changes sides: "Name: disable version 2.1, remove …".
-pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> String {
+/// "Keep version 2.1 (enabled), remove version 2.0 (disabled)", for choosing between two
+/// copies. If the kept one also changes sides: "Disable version 2.1, remove …".
+pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
     let say = |p: &Plugin, note: &str| {
         let state = if p.enabled { "enabled" } else { "disabled" };
         match text(&p.meta.version) {
@@ -88,14 +88,15 @@ pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> String {
     let (a, b) = (text(&kept.meta.version), text(&removed.meta.version));
     let newer = !a.is_empty() && !b.is_empty() && natural(&b, &a) == Ordering::Greater;
     let keep = match (switching, a.is_empty()) {
-        (false, _) => format!("keep {}", say(kept, "")),
+        (false, _) => format!("Keep {}", say(kept, "")),
         (true, blank) => {
-            let verb = if kept.enabled { "disable" } else { "enable" };
+            let verb = if kept.enabled { "Disable" } else { "Enable" };
             let what = if blank { say(kept, "") } else { format!("version {a}") };
             format!("{verb} {what}")
         }
     };
-    format!("{}: {keep}, remove {}", kept.name(), say(removed, if newer { ", newer" } else { "" }))
+    let detail = format!("{keep}, remove {}", say(removed, if newer { ", newer" } else { "" }));
+    AskItem { name: kept.name().into(), detail: detail.into() }
 }
 
 /// The plugin list as a spreadsheet file.
@@ -187,6 +188,18 @@ fn group(s: &State) -> Group {
     }
 }
 
+/// "Locked, duplicate, 32-bit", or whichever of those apply.
+fn status(s: &State, p: &Plugin) -> String {
+    let notes = [
+        (p.perm.needs_repair(), "locked"),
+        (s.copies.contains_key(&p.path), "duplicate"),
+        (is_32bit_folder(&p.root), "32-bit"),
+    ];
+    let text = notes.iter().filter(|n| n.0).map(|n| n.1).collect::<Vec<_>>().join(", ");
+    let mut letters = text.chars();
+    letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
 pub fn refresh(api: &Api, s: &State) {
     let rows = s
         .visible()
@@ -204,9 +217,8 @@ pub fn refresh(api: &Api, s: &State) {
                 format: p.format.short_label().into(),
                 enabled: s.will_be_enabled(p),
                 changed,
-                locked: p.perm.needs_repair(),
-                copies: s.copies.contains_key(&p.path),
-                bits32: is_32bit_folder(&p.root),
+                status: status(s, p).into(),
+                problem: p.perm.needs_repair() || s.copies.contains_key(&p.path),
                 selected: s.selection.contains(&p.path),
             }
         })
@@ -237,7 +249,7 @@ pub fn refresh(api: &Api, s: &State) {
         parts.push(format!("Disable {}", count(disabling, "plugin", "plugins")));
     }
     api.set_pending(s.pending.len() as i32);
-    api.set_pending_text(parts.join("   ·   ").into());
+    api.set_pending_text(parts.join(", ").replace(", Disable", ", disable").into());
 
     api.set_group(group(s));
     if let Some(p) = s.selection.single().and_then(|p| s.find(p)) {
@@ -348,11 +360,11 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
             let state = if f.path.is_dir() || found > 0 {
                 count(found, "plugin", "plugins")
             } else {
-                "doesn't exist, which is fine".into()
+                "folder does not exist".into()
             };
             FolderRow {
                 path: f.path.to_string_lossy().as_ref().into(),
-                note: format!("{kind} · {state}").into(),
+                note: format!("{kind}, {state}").into(),
                 removable: f.kind == FolderKind::Custom,
             }
         })
@@ -367,6 +379,11 @@ fn when(seconds: u64) -> String {
         .unwrap_or_default()
 }
 
+/// Makes a long path wrap after its separators instead of in the middle of a name.
+fn breakable(path: &str) -> String {
+    path.replace(' ', "\u{a0}").replace('\\', "\\\u{200b}").replace('/', "/\u{200b}")
+}
+
 fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
     let line = |label: &str, value: String| InfoLine { label: label.into(), value: value.into() };
     let m = &p.meta;
@@ -374,7 +391,7 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
         line("Manufacturer", text(&m.vendor)),
         line("Category", category(p)),
         line("Plugin version", text(&m.version)),
-        line("File", p.path.display().to_string()),
+        line("File", breakable(&p.path.display().to_string())),
     ];
     if p.format == Format::Vst3 {
         lines.insert(3, line("VST version", text(&m.sdk_version)));
@@ -390,12 +407,11 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
         _ => String::new(),
     };
     let copy = other.map_or(String::new(), |o| {
-        let version = match text(&o.meta.version) {
-            v if v.is_empty() => String::new(),
-            v => format!(" (version {v})"),
-        };
-        let state = if o.enabled { "An enabled" } else { "A disabled" };
-        format!("{state} copy{version} is also installed.")
+        let state = if o.enabled { "enabled" } else { "disabled" };
+        match text(&o.meta.version) {
+            v if v.is_empty() => format!("Unknown version, {state}"),
+            v => format!("Version {v}, {state}"),
+        }
     });
     Details {
         path: p.path.to_string_lossy().as_ref().into(),
@@ -434,12 +450,13 @@ mod tests {
             perm: PermStatus::Ok,
         };
         let (on, off) = (add(true, "3.10"), add(false, "3.9"));
-        assert_eq!(keeping(&on, &off, true), "A: disable version 3.10, remove version 3.9 (disabled)");
+        let say = |a, b, switching| keeping(a, b, switching).detail.to_string();
+        assert_eq!(say(&on, &off, true), "Disable version 3.10, remove version 3.9 (disabled)");
         assert_eq!(
-            keeping(&off, &on, false),
-            "A: keep version 3.9 (disabled), remove version 3.10 (enabled, newer)"
+            say(&off, &on, false),
+            "Keep version 3.9 (disabled), remove version 3.10 (enabled, newer)"
         );
-        assert_eq!(keeping(&add(false, ""), &on, true), "A: enable the disabled copy, remove version 3.10 (enabled)");
+        assert_eq!(say(&add(false, ""), &on, true), "Enable the disabled copy, remove version 3.10 (enabled)");
     }
 
     #[test]

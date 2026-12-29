@@ -9,9 +9,8 @@ export struct PluginRow {
     format: string,
     enabled: bool,      // what it will be once changes are applied
     changed: bool,      // waiting to be applied
-    locked: bool,
-    copies: bool,       // has an enabled and a disabled copy
-    bits32: bool,
+    status: string,     // such as "Locked"; usually blank
+    problem: bool,      // the status is something to fix
     selected: bool,
 }
 
@@ -83,10 +82,15 @@ export struct FormatRow {
     folders: [FolderRow],
 }
 
+export struct AskItem {
+    name: string,
+    detail: string,
+}
+
 export struct Ask {
     title: string,
     body: string,
-    items: string,
+    items: [AskItem],
     action: string,
 }
 

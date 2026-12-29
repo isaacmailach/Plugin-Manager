@@ -1,0 +1,170 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Label, MenuButton, MenuRow, Popup, Rule, SearchField } from "controls.slint";
+import { Api } from "types.slint";
+
+// Around a menu, so its shadow isn't cut off. A click there closes the menu.
+component Surround inherits Rectangle {
+    callback close();
+    TouchArea { clicked => { root.close(); } }
+    Popup {
+        x: Theme.edge;
+        y: Theme.gap;
+        width: parent.width - 2 * Theme.edge;
+        height: parent.height - Theme.gap - Theme.edge;
+        TouchArea { }
+        @children
+    }
+}
+
+// A menu for a short, fixed list.
+export component Dropdown inherits MenuButton {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    callback selected();
+    property <int> highlighted;
+    text: model[current-index];
+    clicked => {
+        root.highlighted = root.current-index;
+        popup.show();
+    }
+
+    function choose(index: int) {
+        root.current-index = index;
+        popup.close();
+        root.selected();
+    }
+
+    popup := PopupWindow {
+        x: -Theme.edge - Theme.gap - 1px;
+        // Leaves a gap below the group's outline.
+        y: root.height + Theme.gap + 1px;
+        width: 184px + 2 * Theme.edge;
+        height: root.model.length * Theme.row + 2 * (Theme.gap + 1px) + Theme.gap + Theme.edge;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+
+        Surround {
+            close => { popup.close(); }
+            FocusScope {
+                init => { self.focus(); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        popup.close();
+                        return accept;
+                    }
+                    if (e.text == Key.Return || e.text == " ") {
+                        root.choose(root.highlighted);
+                        return accept;
+                    }
+                    if (e.text == Key.DownArrow || e.text == Key.UpArrow) {
+                        root.highlighted = clamp(root.highlighted + (e.text == Key.DownArrow ? 1 : -1), 0, root.model.length - 1);
+                        return accept;
+                    }
+                    reject
+                }
+                VerticalLayout {
+                    padding: Theme.gap + 1px;
+                    for item[i] in root.model: MenuRow {
+                        text: item;
+                        chosen: i == root.current-index;
+                        highlighted: i == root.highlighted;
+                        clicked => { root.choose(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The manufacturer menu, with a search field and plugin counts.
+export component VendorPicker inherits MenuButton {
+    property <int> highlighted;
+    name: "Manufacturer";
+    text: Api.vendor-label;
+    clicked => {
+        Api.search-vendors("");
+        root.highlighted = 0;
+        popup.show();
+    }
+
+    function choose(index: int) {
+        if (index >= 0 && index < Api.vendors.length) {
+            Api.pick-vendor(Api.vendors[index].kind, Api.vendors[index].name);
+            popup.close();
+        }
+    }
+
+    popup := PopupWindow {
+        x: root.width - self.width + Theme.edge + Theme.gap + 1px;
+        y: root.height + Theme.gap + 1px;
+        width: 300px + 2 * Theme.edge;
+        height: 380px;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+
+        Surround {
+            close => { popup.close(); }
+            FocusScope {
+                capture-key-pressed(e) => {
+                    if (e.text == Key.Escape) {
+                        popup.close();
+                        return accept;
+                    }
+                    if (e.text == Key.Return) {
+                        root.choose(root.highlighted);
+                        return accept;
+                    }
+                    if (e.text == Key.DownArrow || e.text == Key.UpArrow) {
+                        root.highlighted = clamp(root.highlighted + (e.text == Key.DownArrow ? 1 : -1), 0, max(0, Api.vendors.length - 1));
+                        // Keep the highlighted row in view.
+                        if (root.highlighted * Theme.row + list.content-y < 0px) {
+                            list.content-y = -root.highlighted * Theme.row;
+                        } else if ((root.highlighted + 1) * Theme.row + list.content-y > list.visible-height) {
+                            list.content-y = list.visible-height - (root.highlighted + 1) * Theme.row;
+                        }
+                        return accept;
+                    }
+                    reject
+                }
+                VerticalLayout {
+                    padding: Theme.gap + 1px;
+                    spacing: Theme.gap;
+                    search := SearchField {
+                        placeholder: "Search manufacturers";
+                        init => { self.focus-input(); }
+                        edited(t) => {
+                            Api.search-vendors(t);
+                            root.highlighted = 0;
+                            list.content-y = 0px;
+                        }
+                    }
+                    Rule { }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        list := ListView {
+                            width: 100%;
+                            height: 100%;
+                            for item[i] in Api.vendors: Rectangle {
+                                height: Theme.row;
+                                MenuRow {
+                                    // Leaves room for the scroll bar when there is one.
+                                    width: parent.width - (Api.vendors.length * Theme.row > list.height ? Theme.inset : 0px);
+                                    x: 0;
+                                    text: item.label;
+                                    note: item.count;
+                                    chosen: item.active;
+                                    highlighted: i == root.highlighted;
+                                    clicked => { root.choose(i); }
+                                }
+                            }
+                        }
+                        if Api.vendors.length == 0: Label {
+                            text: "No manufacturers match.";
+                            color: Theme.dim;
+                            align: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

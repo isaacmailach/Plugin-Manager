@@ -27,7 +27,7 @@ pub(crate) fn remove(path: &Path) -> Result<(), OpError> {
         let mut e = OpError::from_io(e, path);
         // As an administrator it would land in a Trash the user can't open.
         if cfg!(target_os = "macos") && e.kind == ErrorKind::AccessDenied {
-            e = other("macOS doesn't let the app remove this copy. Move it to the Trash in Finder, then rescan.");
+            e = other("macOS does not let the app remove this copy. Move it to the Trash in Finder, then rescan.");
         }
         return Err(e);
     }
@@ -57,14 +57,14 @@ pub(crate) fn restore(path: &Path) -> Result<(), OpError> {
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let folder = real(parent);
     let item = list()
-        .map_err(|e| failed(format!("Couldn't look in the {NAME}. {e}")))?
+        .map_err(|e| failed(format!("The {NAME} could not be read. {e}")))?
         .into_iter()
         .filter(|i| {
             crate::ops::same_name(Path::new(&i.name), path)
                 && (i.original_parent == parent || real(&i.original_parent) == folder)
         })
         .max_by_key(|i| i.time_deleted)
-        .ok_or_else(|| failed(format!("The removed copy is no longer in the {NAME}, so this can't be undone.")))?;
+        .ok_or_else(|| failed(format!("The removed copy is no longer in the {NAME}, so this cannot be undone.")))?;
     restore_all([item]).map_err(|e| failed(format!("The removed copy could not be restored from the {NAME}. {e}")))
 }
 

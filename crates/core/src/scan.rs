@@ -42,7 +42,7 @@ fn find(root: &Path, format: Format, warnings: &mut Vec<String>) -> Vec<PathBuf>
             }
             Err(e) => {
                 let path = e.path().unwrap_or(root).display().to_string();
-                warnings.push(format!("Couldn't look inside {path}."));
+                warnings.push(format!("{path} could not be read."));
             }
         }
     }
