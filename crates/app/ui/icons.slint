@@ -1,0 +1,18 @@
+// Lucide icons, drawn at 18px. The width is what can be seen of each one, without the blank
+// space beside it, so the gaps around all icons are the same. AV Streamer measures them this way too,
+// check included, which puts the text in a menu below the text in its search field.
+export struct Glyph {
+    image: image,
+    width: length,
+}
+
+export global Icons {
+    out property <Glyph> arrow-down: { image: @image-url("../assets/icons/arrow-down.svg"), width: 12px };
+    out property <Glyph> arrow-up: { image: @image-url("../assets/icons/arrow-up.svg"), width: 12px };
+    out property <Glyph> check: { image: @image-url("../assets/icons/check.svg"), width: 16px };
+    out property <Glyph> chevron-down: { image: @image-url("../assets/icons/chevron-down.svg"), width: 11px };
+    out property <Glyph> folder: { image: @image-url("../assets/icons/folder.svg"), width: 17px };
+    out property <Glyph> search: { image: @image-url("../assets/icons/search.svg"), width: 16px };
+    out property <Glyph> settings: { image: @image-url("../assets/icons/settings.svg"), width: 16px };
+    out property <Glyph> x: { image: @image-url("../assets/icons/x.svg"), width: 11px };
+}

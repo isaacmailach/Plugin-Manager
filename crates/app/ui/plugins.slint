@@ -1,6 +1,7 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField } from "controls.slint";
+import { Icons } from "icons.slint";
+import { Label, Scroll, ScrollBar, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField } from "controls.slint";
 import { Api, PluginRow } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
@@ -43,14 +44,14 @@ component HeaderCell inherits Rectangle {
     }
     HorizontalLayout {
         alignment: start;
-        spacing: Theme.tight;
+        spacing: Theme.margin;
         Label {
             text: root.text;
             overflow: clip;
             color: root.active || touch.has-hover || focus.has-focus ? Theme.text : Theme.dim;
         }
         if root.active: Icon {
-            source: Api.sort-down ? @image-url("../assets/icons/arrow-down.svg") : @image-url("../assets/icons/arrow-up.svg");
+            glyph: Api.sort-down ? Icons.arrow-down : Icons.arrow-up;
         }
     }
 }
@@ -141,21 +142,19 @@ component Panel inherits Rectangle {
                 alignment: start;
                 Group {
                     if root.folder != "": IconButton {
-                        icon: @image-url("../assets/icons/folder.svg");
+                        icon: Icons.folder;
                         label: "Show in folder";
                         clicked => { Api.show-in-folder(root.folder); }
                     }
                     IconButton {
-                        icon: @image-url("../assets/icons/x.svg");
+                        icon: Icons.x;
                         label: "Close";
                         clicked => { Api.close-details(); }
                     }
                 }
             }
         }
-        ScrollView {
-            vertical-stretch: 1;
-            horizontal-scrollbar-policy: always-off;
+        Scroll {
             VerticalLayout {
                 alignment: start;
                 padding-right: Theme.edge;
@@ -349,15 +348,25 @@ export component PluginsPage inherits Rectangle {
                             }
                             reject
                         }
-                        if Api.plugins.length > 0: ListView {
+                        if Api.plugins.length > 0: Rectangle {
                             width: 100%;
                             height: 100%;
-                            for entry in Api.plugins: Row {
-                                item: entry;
-                                show-vendor: root.show-vendor;
-                                show-category: root.show-category;
-                                show-vst: root.show-vst;
-                                picked => { list-keys.focus(); }
+                            list := ListView {
+                                vertical-scrollbar-policy: always-off;
+                                for entry in Api.plugins: Row {
+                                    item: entry;
+                                    show-vendor: root.show-vendor;
+                                    show-category: root.show-category;
+                                    show-vst: root.show-vst;
+                                    picked => { list-keys.focus(); }
+                                }
+                            }
+                            ScrollBar {
+                                x: parent.width - self.width;
+                                height: 100%;
+                                page: list.visible-height;
+                                content: list.content-height;
+                                position <=> list.content-y;
                             }
                         }
                         if Api.plugins.length == 0 && Api.busy == "": Label {

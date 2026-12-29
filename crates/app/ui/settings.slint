@@ -1,6 +1,6 @@
-import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { TextButton, Box, BoxRow, Rule, Heading, Toggle, Dialog, Notice } from "controls.slint";
+import { Scroll, TextButton, Box, BoxRow, Rule, Heading, Toggle, Dialog, Notice } from "controls.slint";
 import { Api } from "types.slint";
 
 // A line with a switch in front.
@@ -40,13 +40,12 @@ export component Settings inherits Dialog {
     }
     area := Rectangle {
         vertical-stretch: 1;
-        ScrollView {
+        Scroll {
             x: 0;
             y: 0;
             // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.
             width: parent.width + Theme.dialog-margin - 1px;
             height: parent.height + Theme.dialog-margin - 1px;
-            horizontal-scrollbar-policy: always-off;
             VerticalLayout {
                 x: 0;
                 width: area.width;

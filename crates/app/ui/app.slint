@@ -1,6 +1,7 @@
-import { ScrollView, Palette } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Popup, Dialog, Notice } from "controls.slint";
+import { Icons } from "icons.slint";
+import { Label, Paragraph, Scroll, TextButton, AccentButton, IconButton, Choice, Group, Popup, Dialog, Notice } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -66,7 +67,7 @@ export component App inherits Window {
                     spacing: Theme.between;
                     Group {
                         IconButton {
-                            icon: @image-url("../assets/icons/settings.svg");
+                            icon: Icons.settings;
                             label: "Settings";
                             clicked => { root.settings = true; }
                         }
@@ -134,13 +135,11 @@ export component App inherits Window {
                 border-radius: Theme.radius-group;
                 border-width: 1px;
                 border-color: Theme.line;
-                ScrollView {
+                Scroll {
                     x: 1px;
                     y: 1px;
                     width: parent.width - 2px;
                     height: parent.height - 2px;
-                    horizontal-scrollbar-policy: always-off;
-                    content-height: items.preferred-height - 2px;
                     items := VerticalLayout {
                         width: parent.width;
                         padding: Theme.inset;
@@ -172,11 +171,6 @@ export component App inherits Window {
                     padding-left: Theme.dialog-margin;
                     padding-right: Theme.dialog-margin;
                     spacing: Theme.between;
-                    Icon {
-                        source: @image-url("../assets/icons/loader-circle.svg");
-                        color: Theme.accent;
-                        turn: mod(animation-tick(), 1s) / 1s * 360deg;
-                    }
                     Label { horizontal-stretch: 1; text: Api.busy; }
                 }
             }
