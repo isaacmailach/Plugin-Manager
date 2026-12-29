@@ -41,6 +41,7 @@ export component Paragraph inherits VerticalLayout {
 export component Icon inherits VerticalLayout {
     in property <Glyph> glyph;
     in property <color> color: Theme.dim;
+    in property <angle> turn;
     alignment: center;
     horizontal-stretch: 0;
     Rectangle {
@@ -53,6 +54,7 @@ export component Icon inherits VerticalLayout {
             height: Theme.icon;
             source: root.glyph.image;
             colorize: root.color;
+            transform-rotation: root.turn;
         }
     }
 }

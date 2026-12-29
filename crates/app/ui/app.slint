@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Scroll, TextButton, AccentButton, IconButton, Choice, Group, Popup, Dialog, Notice } from "controls.slint";
+import { Label, Paragraph, Icon, Scroll, TextButton, AccentButton, IconButton, Choice, Group, Popup, Dialog, Notice } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -170,7 +170,13 @@ export component App inherits Window {
                 HorizontalLayout {
                     padding-left: Theme.dialog-margin;
                     padding-right: Theme.dialog-margin;
-                    spacing: Theme.between;
+                    spacing: Theme.margin;
+                    // The one thing that moves: it shows the app is working.
+                    Icon {
+                        glyph: Icons.loader;
+                        color: Theme.accent;
+                        turn: mod(animation-tick(), 1s) / 1s * 360deg;
+                    }
                     Label { horizontal-stretch: 1; text: Api.busy; }
                 }
             }
