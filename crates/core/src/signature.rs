@@ -64,7 +64,8 @@ pub fn signer(data: &[u8]) -> Option<String> {
         if its_issuer != issuer || first(details, INTEGER)? != number {
             return None;
         }
-        part(subject, COMMON_NAME).or_else(|| part(subject, ORGANIZATION))
+        // The common name can say what the certificate is for, such as "Developer ID Application: …".
+        part(subject, ORGANIZATION).or_else(|| part(subject, COMMON_NAME))
     })
 }
 
@@ -100,6 +101,16 @@ mod tests {
         assert_eq!(signer(SAMPLE).as_deref(), Some("Example Audio, Inc."));
         let padded = [SAMPLE, &[0; 7]].concat();
         assert_eq!(signer(&padded).as_deref(), Some("Example Audio, Inc."));
+    }
+
+    /// Made for this test, with a name like the ones in Apple's developer certificates.
+    #[test]
+    fn the_company_comes_before_the_name_of_the_certificate() {
+        let apple = include_bytes!("../tests/data/signature-apple.der");
+        assert_eq!(signer(apple).as_deref(), Some("Example Audio"));
+        // Without a company there's only the certificate's name.
+        let name = include_bytes!("../tests/data/signature-name-only.der");
+        assert_eq!(signer(name).as_deref(), Some("Example Person"));
     }
 
     #[test]

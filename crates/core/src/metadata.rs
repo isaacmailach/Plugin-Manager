@@ -584,7 +584,7 @@ mod tests {
     #[test]
     fn signer_of_a_real_program() {
         let explorer = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("explorer.exe");
-        assert_eq!(read_signer(&explorer), Field::new("Microsoft Windows", Source::Signature));
+        assert_eq!(read_signer(&explorer), Field::new("Microsoft Corporation", Source::Signature));
         assert!(read(&explorer).vendor.unwrap().value.contains("Microsoft"));
     }
 

@@ -13,7 +13,7 @@ pub type MetaCache = BTreeMap<String, CacheEntry>;
 
 const HISTORY_LIMIT: usize = 200;
 /// Bump this when metadata reading improves, so old results are read again.
-const CACHE_FILE: &str = "metadata-cache-7.json";
+const CACHE_FILE: &str = "metadata-cache-8.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
