@@ -14,6 +14,13 @@ export struct PluginRow {
     selected: bool,
 }
 
+export struct ColumnWidths {
+    name: length,       // at least; it also fills the list
+    vendor: length,
+    category: length,
+    spare: length,      // left empty at the end, after columns were made narrower
+}
+
 export struct VendorRow {
     label: string,
     name: string,
@@ -102,6 +109,8 @@ export global Api {
     in property <string> vendor-label;
     in property <int> pending;
     in property <string> pending-text;
+    out property <ColumnWidths> default-columns: { name: 140px, vendor: 150px, category: 120px, spare: 0px };
+    in-out property <ColumnWidths> columns: default-columns;
     in property <int> sort-column: 1;
     in property <bool> sort-down;
     in property <bool> nothing-installed;
@@ -142,6 +151,7 @@ export global Api {
     callback search-vendors(string);
     callback pick-vendor(int, string);
     callback sort(int);
+    callback save-columns();
     callback select(string, bool, bool); // with Ctrl, with Shift
     callback select-all();
     callback set-selected(bool);

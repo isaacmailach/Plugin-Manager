@@ -25,6 +25,17 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     extra_folders: Vec<PathBuf>,
     pub include_32bit: bool,
+    /// How wide the columns of the list are, or nothing if they haven't been changed.
+    pub columns: Option<ColumnWidths>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColumnWidths {
+    pub name: f32,
+    pub manufacturer: f32,
+    pub category: f32,
+    /// Left empty after the last column.
+    pub spare: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,8 +137,10 @@ mod tests {
         assert!(store.settings().folders.is_empty());
         assert!(dir.path().join("settings.damaged.json").exists());
         let folder = ExtraFolder { format: Format::Clap, path: "/x".into() };
-        let s = Settings { folders: vec![folder], ..Default::default() };
+        let columns = Some(ColumnWidths { name: 140.0, manufacturer: 212.5, category: 90.0, spare: 0.0 });
+        let s = Settings { folders: vec![folder], columns, ..Default::default() };
         store.save_settings(&s).unwrap();
+        assert_eq!(store.settings().columns, columns);
         assert_eq!(store.settings().folders, s.folders);
     }
 

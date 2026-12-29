@@ -10,7 +10,7 @@ use pm_core::format::is_32bit_folder;
 use pm_core::ops::{Op, OpResult, toggle, toggle_replacing};
 use pm_core::recycle;
 use pm_core::scan::{self, ScanResult, scan};
-use pm_core::store::{ExtraFolder, HistoryEntry, Settings, Store, now};
+use pm_core::store::{ColumnWidths, ExtraFolder, HistoryEntry, Settings, Store, now};
 use pm_core::{FolderIssue, FolderKind, Format, PermStatus, Plugin, PluginFolder};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -984,6 +984,30 @@ pub fn run() -> Result<(), slint::PlatformError> {
         if show_in_folder(Path::new(path.as_str())).is_err() {
             c.say("The folder could not be opened.", true);
         }
+    });
+
+    if let Some(w) = ctx.state.borrow().settings.columns {
+        api.set_columns(crate::ColumnWidths {
+            name: w.name,
+            vendor: w.manufacturer,
+            category: w.category,
+            spare: w.spare,
+        });
+    }
+    let c = ctx.clone();
+    api.on_save_columns(move || {
+        let Some(w) = c.api(|api| api.get_columns()) else { return };
+        let saved = {
+            let mut s = c.state.borrow_mut();
+            s.settings.columns = Some(ColumnWidths {
+                name: w.name,
+                manufacturer: w.vendor,
+                category: w.category,
+                spare: w.spare,
+            });
+            s.store.save_settings(&s.settings)
+        };
+        c.check(saved);
     });
 
     let c = ctx.clone();

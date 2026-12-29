@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar } from "controls.slint";
-import { Api, PluginRow } from "types.slint";
+import { Api, PluginRow, ColumnWidths } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
 // Shared by the header and the rows, so they always line up.
@@ -10,8 +10,8 @@ import { Dropdown, VendorPicker } from "menus.slint";
 global Columns {
     out property <length> toggle: 40px;         // room for "On" and the arrow
     out property <length> name-least: 140px;
-    out property <length> vendor: 150px;
-    out property <length> category: 120px;
+    out property <length> resizable-least: 80px;
+    out property <length> resizable-most: 600px;
     out property <length> format: 68px;
     out property <length> version: 76px;
     out property <length> vst: 52px;
@@ -22,18 +22,81 @@ global Columns {
     out property <length> list: window - (Api.group.count > 0 ? Theme.details : 0px);
     out property <length> row: list - 2 * Theme.edge;
 
+    out property <length> vendor: clamp(Api.columns.vendor, resizable-least, resizable-most);
+    out property <length> category: clamp(Api.columns.category, resizable-least, resizable-most);
     // The columns after the name, and the space around them.
     property <length> others: Theme.between / 2 + vendor + category + version + vst + status-least + Theme.inset
         + 4 * Theme.between + (Api.many-formats ? format + Theme.between : 0px);
     property <length> before-name: Theme.inset + toggle + 1.5 * Theme.between;
     property <length> space: row - before-name - others;    // left for the name if nothing scrolls
-    out property <length> name: max(name-least, space);
+    // The name fills the list, but never takes so much that the other columns can't be read.
+    out property <length> name: max(space - Api.columns.spare,
+        clamp(Api.columns.name, name-least, max(name-least, row - before-name - 200px)));
 
     out property <length> fixed: before-name + name;        // the part that stays in place
     out property <length> moving: max(others, row - fixed);
     out property <length> hidden: max(0px, fixed + moving - row);     // how far the list can scroll sideways
     in-out property <length> scrolled;                      // zero or less, like the list's own position
     out property <length> offset: clamp(scrolled, -hidden, 0px);
+
+    // What a drag started from.
+    property <ColumnWidths> before;
+    property <length> name-before;
+    public function start-resizing() {
+        before = Api.columns;
+        name-before = name;
+    }
+    // Moves the right edge of the name, manufacturer or category. The columns after it move along.
+    public function resize(column: int, by: length) {
+        if (column == 0) {
+            Api.columns.name = max(name-least, name-before + by);
+            Api.columns.spare = max(0px, space - Api.columns.name);
+            return;
+        }
+        if (column == 1) {
+            Api.columns.vendor = clamp(before.vendor + by, resizable-least, resizable-most);
+        } else {
+            Api.columns.category = clamp(before.category + by, resizable-least, resizable-most);
+        }
+        // Keeps the name as it is, or it would fill the space and move the edge away from the mouse.
+        Api.columns.spare = max(0px, space - name-before);
+        Api.columns.name = space < name-before ? name-before : before.name;
+    }
+}
+
+// The edge between two column headers, for changing the width of the one before it.
+component ColumnEdge inherits TouchArea {
+    in property <int> column;
+    property <length> start;
+    property <bool> resized;
+    pure function mouse() -> length { return self.absolute-position.x + self.mouse-x; }
+    width: Theme.between;
+    height: 100%;
+    mouse-cursor: ew-resize;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            Columns.start-resizing();
+            root.start = root.mouse();
+            root.resized = false;
+        } else if (e.kind == PointerEventKind.up && root.resized) {
+            Api.save-columns();
+        }
+    }
+    moved => {
+        if (self.pressed && (root.resized || root.mouse() != root.start)) {
+            root.resized = true;
+            Columns.resize(root.column, root.mouse() - root.start);
+        }
+    }
+    double-clicked => {
+        Api.columns = Api.default-columns;
+        Api.save-columns();
+    }
+    if root.has-hover || root.pressed: Rectangle {
+        width: 1px;
+        height: parent.height - 2 * Theme.leading;
+        background: Theme.line;
+    }
 }
 
 // The part of the header or of a row that scrolls sideways.
@@ -56,6 +119,7 @@ component Moving inherits Rectangle {
 component HeaderCell inherits Rectangle {
     in property <string> text;
     in property <int> column;
+    in property <int> resizes: -1;      // which width its right edge changes, if any
     property <bool> active: Api.sort-column == column;
     accessible-role: button;
     accessible-label: "Sort by " + text;
@@ -78,6 +142,7 @@ component HeaderCell inherits Rectangle {
         border-radius: Theme.radius;
         background: Theme.hover;
     }
+    if resizes >= 0: ColumnEdge { column: root.resizes; x: parent.width; }
     HorizontalLayout {
         alignment: start;
         spacing: Theme.margin;
@@ -370,13 +435,14 @@ export component PluginsPage inherits Rectangle {
                                 HeaderCell { width: Columns.name; text: "Name"; column: 1; }
                             }
                             Moving {
-                                HeaderCell { width: Columns.vendor; text: "Manufacturer"; column: 2; }
-                                HeaderCell { width: Columns.category; text: "Category"; column: 3; }
+                                HeaderCell { width: Columns.vendor; text: "Manufacturer"; column: 2; resizes: 1; }
+                                HeaderCell { width: Columns.category; text: "Category"; column: 3; resizes: 2; }
                                 if Api.many-formats: HeaderCell { width: Columns.format; text: "Format"; column: 6; }
                                 HeaderCell { width: Columns.version; text: "Version"; column: 4; }
                                 HeaderCell { width: Columns.vst; text: "VST"; column: 5; }
                                 HeaderCell { horizontal-stretch: 1; text: "Status"; column: 7; }
                             }
+                            ColumnEdge { column: 0; x: Columns.fixed - self.width / 2; }
                         }
                     }
                     HorizontalLayout {
