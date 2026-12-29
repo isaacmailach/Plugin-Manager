@@ -39,12 +39,14 @@ export global Theme {
     // Segoe UI sits about a pixel low in its line, so text is moved up to line up with icons.
     out property <length> lift: Platform.os == OperatingSystemType.windows ? 1px : 0px;
 
+    // How long switches take to change, and menus and pop-ups to appear.
+    out property <duration> quick: 100ms;
+
     // Sizes. Every gap in the app is one of these.
     out property <length> control: 26px;        // height of everything in a group
     out property <length> group: 38px;          // outline + gap + control + gap + outline
     out property <length> icon: 18px;
     out property <length> margin: 6px;          // inside a control, and between an icon and its text
-    out property <length> tight: 3px;           // the same beside a chevron or x, which have blank space around them
     out property <length> leading: 4px;         // above and below text in a box
     out property <length> gap: 5px;             // between controls, and to the group's outline
     out property <length> frame: 6px;           // outline + gap

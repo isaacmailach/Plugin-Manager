@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Glyph, Icons } from "icons.slint";
 
 // The parts every screen is made of. Spacing lives here, so screens only stack these.
 
@@ -37,17 +38,23 @@ export component Paragraph inherits VerticalLayout {
 }
 
 export component Icon inherits VerticalLayout {
-    in property <image> source;
+    in property <Glyph> glyph;
     in property <color> color: Theme.dim;
     in property <angle> turn;
     alignment: center;
     horizontal-stretch: 0;
-    Image {
-        source: root.source;
-        width: Theme.icon;
+    Rectangle {
+        width: root.glyph.width;
         height: Theme.icon;
-        colorize: root.color;
-        transform-rotation: root.turn;
+        // Its blank space sticks out on both sides.
+        Image {
+            x: (parent.width - self.width) / 2;
+            width: Theme.icon;
+            height: Theme.icon;
+            source: root.glyph.image;
+            colorize: root.color;
+            transform-rotation: root.turn;
+        }
     }
 }
 
@@ -56,10 +63,11 @@ component Press inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> opens-down;      // the down arrow presses it too
+    in property <bool> open;            // its menu is open
     in property <color> rest: transparent;
     in property <color> lit-color: Theme.hover;
     in property <color> down-color: Theme.pressed;
-    out property <bool> lit: enabled && (touch.has-hover || focus.has-focus);
+    out property <bool> lit: enabled && (touch.has-hover || focus.has-focus || open);
     callback clicked;
     height: Theme.control;
     horizontal-stretch: 0;
@@ -120,11 +128,11 @@ export component AccentButton inherits Press {
 }
 
 export component IconButton inherits Press {
-    in property <image> icon;
-    width: Theme.icon + 2 * Theme.margin;
+    in property <Glyph> icon;
+    width: icon.width + 2 * Theme.margin;
     HorizontalLayout {
         alignment: center;
-        Icon { source: root.icon; color: root.lit ? Theme.text : Theme.dim; }
+        Icon { glyph: root.icon; color: root.lit ? Theme.text : Theme.dim; }
     }
     Tooltip {
         Rectangle {
@@ -172,8 +180,8 @@ export component MenuButton inherits Press {
     accessible-value: text;
     HorizontalLayout {
         padding-left: Theme.margin;
-        padding-right: Theme.tight;
-        spacing: Theme.tight + Theme.margin;
+        padding-right: Theme.margin;
+        spacing: Theme.between;
         VerticalLayout {
             horizontal-stretch: 1;
             Label { vertical-stretch: 1; text: root.text; }
@@ -186,7 +194,7 @@ export component MenuButton inherits Press {
                 accessible-role: none;
             }
         }
-        Icon { source: @image-url("../assets/icons/chevron-down.svg"); color: root.lit ? Theme.text : Theme.dim; }
+        Icon { glyph: Icons.chevron-down; color: root.lit ? Theme.text : Theme.dim; }
     }
 }
 
@@ -208,13 +216,22 @@ export component MenuRow inherits Rectangle {
         padding-right: Theme.margin;
         spacing: Theme.margin;
         Icon {
-            source: @image-url("../assets/icons/check.svg");
+            glyph: Icons.check;
             color: Theme.accent;
             visible: root.chosen;
         }
         Label { horizontal-stretch: 1; text: root.text; }
         if root.note != "": Label { text: root.note; overflow: clip; color: Theme.dim; }
     }
+}
+
+// Fades in when it appears. It goes away at once.
+export component Fade inherits Rectangle {
+    in property <bool> at-once;     // no fade
+    property <float> shown: 0;
+    animate shown { duration: Theme.quick; easing: ease-out; }
+    opacity: at-once ? 1 : shown;
+    init => { root.shown = 1; }
 }
 
 // The surface of dialogs and menus.
@@ -331,7 +348,7 @@ export component Notice inherits HorizontalLayout {
         horizontal-stretch: 0;
         alignment: center;
         IconButton {
-            icon: @image-url("../assets/icons/x.svg");
+            icon: Icons.x;
             label: "Dismiss";
             clicked => { root.dismissed(); }
         }
@@ -348,7 +365,7 @@ export component Toggle inherits Rectangle {
     height: Theme.switch-height;
     border-radius: self.height / 2;
     background: on ? Theme.accent : Theme.off;
-    animate background { duration: 120ms; }
+    animate background { duration: Theme.quick; }
     accessible-role: switch;
     accessible-label: label;
     accessible-checkable: true;
@@ -380,7 +397,7 @@ export component Toggle inherits Rectangle {
         height: 12px;
         border-radius: 6px;
         background: root.on ? Theme.on-accent : Theme.off-knob;
-        animate x { duration: 120ms; easing: ease-out; }
+        animate x { duration: Theme.quick; easing: ease-out; }
     }
     TouchArea { clicked => { root.toggled(); } }
 }
@@ -408,9 +425,9 @@ export component SearchField inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: Theme.margin;
-        padding-right: Theme.tight;
+        padding-right: Theme.margin;
         spacing: Theme.margin;
-        Icon { source: @image-url("../assets/icons/search.svg"); }
+        Icon { glyph: Icons.search; }
         Rectangle {
             horizontal-stretch: 1;
             clip: true;
@@ -438,7 +455,7 @@ export component SearchField inherits Rectangle {
             }
         }
         Rectangle {
-            width: Theme.icon;
+            width: Icons.x.width;
             visible: input.text != "";
             accessible-role: button;
             accessible-label: "Clear search";
@@ -458,7 +475,7 @@ export component SearchField inherits Rectangle {
             Icon {
                 width: 100%;
                 height: 100%;
-                source: @image-url("../assets/icons/x.svg");
+                glyph: Icons.x;
                 color: clear-touch.has-hover || clear-focus.has-focus ? Theme.text : Theme.dim;
             }
         }
@@ -466,7 +483,7 @@ export component SearchField inherits Rectangle {
 }
 
 // Darkens the window and shows a title with content below it.
-export component Dialog inherits Rectangle {
+export component Dialog inherits Fade {
     in property <string> title;
     in property <bool> closable: true;
     in property <color> shade: #00000080;
@@ -511,7 +528,7 @@ export component Dialog inherits Rectangle {
                         alignment: start;
                         Group {
                             IconButton {
-                                icon: @image-url("../assets/icons/x.svg");
+                                icon: Icons.x;
                                 label: "Close";
                                 clicked => { root.closed(); }
                             }

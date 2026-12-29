@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Heading } from "controls.slint";
-import { Api, RepairRow } from "types.slint";
+import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Divider, Heading } from "controls.slint";
+import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits ScrollView {
     in property <string> intro;
@@ -96,6 +96,35 @@ export component PermissionsPage inherits Page {
     }
 }
 
+// The change, when it was made, and Undo. The dates line up, because every line has room for Undo.
+component HistoryLine inherits HorizontalLayout {
+    in property <HistoryRow> item;
+    height: Theme.control;
+    padding-left: Theme.margin;
+    spacing: Theme.between;
+    Label {
+        horizontal-stretch: 1;
+        text: root.item.label;
+        color: root.item.undone ? Theme.dim : Theme.text;
+    }
+    if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
+    HorizontalLayout {
+        horizontal-stretch: 0;
+        spacing: Theme.gap;
+        HorizontalLayout {
+            padding-right: Theme.margin;
+            Label { text: root.item.when; overflow: clip; color: Theme.dim; }
+        }
+        Divider { visible: root.item.can-undo; }
+        TextButton {
+            text: "Undo";
+            visible: root.item.can-undo;
+            enabled: root.item.can-undo;
+            clicked => { Api.undo(root.item.index); }
+        }
+    }
+}
+
 export component HistoryPage inherits Page {
     intro: "Every change made by this app. Undo works backwards from the latest one.";
     if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
@@ -103,12 +132,7 @@ export component HistoryPage inherits Page {
         for item[i] in Api.history: VerticalLayout {
             spacing: Theme.gap;
             if i > 0: Rule { }
-            BoxRow {
-                title: item.label;
-                color: item.undone ? Theme.dim : Theme.text;
-                detail: item.when + (item.undone ? ", undone" : "");
-                if item.can-undo: TextButton { text: "Undo"; clicked => { Api.undo(item.index); } }
-            }
+            HistoryLine { item: item; }
         }
     }
 }

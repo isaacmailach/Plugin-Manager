@@ -6,6 +6,7 @@ import { Api } from "types.slint";
 export component Welcome inherits Dialog {
     title: "Which plugins do you use?";
     closable: false;
+    at-once: true;      // or the list would show through at first
     shade: Theme.background;
     Paragraph { text: "You can change this at any time in Settings."; }
     Box {

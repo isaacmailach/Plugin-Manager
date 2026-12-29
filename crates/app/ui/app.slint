@@ -1,6 +1,7 @@
 import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Popup, Dialog, Notice } from "controls.slint";
+import { Icons } from "icons.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Fade, Popup, Dialog, Notice } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -66,7 +67,7 @@ export component App inherits Window {
                     spacing: Theme.between;
                     Group {
                         IconButton {
-                            icon: @image-url("../assets/icons/settings.svg");
+                            icon: Icons.settings;
                             label: "Settings";
                             clicked => { root.settings = true; }
                         }
@@ -162,7 +163,7 @@ export component App inherits Window {
             }
         }
 
-        if Api.busy != "": Rectangle {
+        if Api.busy != "": Fade {
             background: #00000080;
             TouchArea { mouse-cursor: wait; }
             Popup {
@@ -171,9 +172,10 @@ export component App inherits Window {
                 HorizontalLayout {
                     padding-left: Theme.dialog-margin;
                     padding-right: Theme.dialog-margin;
-                    spacing: Theme.between;
+                    spacing: Theme.margin;
+                    // Keeps turning to show the app is working.
                     Icon {
-                        source: @image-url("../assets/icons/loader-circle.svg");
+                        glyph: Icons.loader;
                         color: Theme.accent;
                         turn: mod(animation-tick(), 1s) / 1s * 360deg;
                     }

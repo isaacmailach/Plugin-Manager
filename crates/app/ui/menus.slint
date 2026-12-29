@@ -1,10 +1,10 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, MenuButton, MenuRow, Popup, Rule, SearchField } from "controls.slint";
+import { Label, MenuButton, MenuRow, Fade, Popup, Rule, SearchField } from "controls.slint";
 import { Api } from "types.slint";
 
 // Around a menu, so its shadow isn't cut off. A click there closes the menu.
-component Surround inherits Rectangle {
+component Surround inherits Fade {
     callback close();
     TouchArea { clicked => { root.close(); } }
     Popup {
@@ -23,10 +23,13 @@ export component Dropdown inherits MenuButton {
     in-out property <int> current-index;
     callback selected();
     property <int> highlighted;
+    property <bool> moved;      // with the arrow keys; until then only the check marks a choice
+    open: popup.is-open;
     text: model[current-index];
     widest: model;
     clicked => {
         root.highlighted = root.current-index;
+        root.moved = false;
         popup.show();
     }
 
@@ -59,6 +62,7 @@ export component Dropdown inherits MenuButton {
                     }
                     if (e.text == Key.DownArrow || e.text == Key.UpArrow) {
                         root.highlighted = clamp(root.highlighted + (e.text == Key.DownArrow ? 1 : -1), 0, root.model.length - 1);
+                        root.moved = true;
                         return accept;
                     }
                     reject
@@ -68,7 +72,7 @@ export component Dropdown inherits MenuButton {
                     for item[i] in root.model: MenuRow {
                         text: item;
                         chosen: i == root.current-index;
-                        highlighted: i == root.highlighted;
+                        highlighted: root.moved && i == root.highlighted;
                         clicked => { root.choose(i); }
                     }
                 }
@@ -80,6 +84,8 @@ export component Dropdown inherits MenuButton {
 // The manufacturer menu, with a search field and plugin counts.
 export component VendorPicker inherits MenuButton {
     property <int> highlighted;
+    property <bool> moved;      // with the arrow keys; until then only the check marks a choice
+    open: popup.is-open;
     name: "Manufacturer";
     text: Api.vendor-label;
     // Longer names are cut short.
@@ -87,6 +93,7 @@ export component VendorPicker inherits MenuButton {
     clicked => {
         Api.search-vendors("");
         root.highlighted = 0;
+        root.moved = false;
         popup.show();
     }
 
@@ -113,11 +120,15 @@ export component VendorPicker inherits MenuButton {
                         return accept;
                     }
                     if (e.text == Key.Return) {
-                        root.choose(root.highlighted);
+                        if (root.moved) { root.choose(root.highlighted); } else { popup.close(); }
                         return accept;
                     }
                     if (e.text == Key.DownArrow || e.text == Key.UpArrow) {
-                        root.highlighted = clamp(root.highlighted + (e.text == Key.DownArrow ? 1 : -1), 0, max(0, Api.vendors.length - 1));
+                        // The first press only shows where it starts.
+                        if (root.moved) {
+                            root.highlighted = clamp(root.highlighted + (e.text == Key.DownArrow ? 1 : -1), 0, max(0, Api.vendors.length - 1));
+                        }
+                        root.moved = true;
                         // Keep the highlighted row in view.
                         if (root.highlighted * Theme.row + list.content-y < 0px) {
                             list.content-y = -root.highlighted * Theme.row;
@@ -137,6 +148,7 @@ export component VendorPicker inherits MenuButton {
                         edited(t) => {
                             Api.search-vendors(t);
                             root.highlighted = 0;
+                            root.moved = t != "";
                             list.content-y = 0px;
                         }
                     }
@@ -155,7 +167,7 @@ export component VendorPicker inherits MenuButton {
                                     text: item.label;
                                     note: item.count;
                                     chosen: item.active;
-                                    highlighted: i == root.highlighted;
+                                    highlighted: root.moved && i == root.highlighted;
                                     clicked => { root.choose(i); }
                                 }
                             }
