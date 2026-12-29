@@ -430,16 +430,12 @@ impl Ctx {
         items.sort_by(|a, b| view::natural(a, b));
         let title = match items.len() {
             0 => return true,
-            1 => "Remove the other copy of this plugin?".to_string(),
-            n => format!("Remove the other copies of {n} plugins?"),
+            1 => "Remove duplicate plugin?".to_string(),
+            n => format!("Remove duplicates of {n} plugins?"),
         };
-        let undo = if recycle::CAN_RESTORE { " You can undo this from History." } else { "" };
-        let body = format!(
-            "{} an enabled and a disabled copy. The one you're not keeping goes to the {}.{undo} \
-             Close your DAW before you start.",
-            if items.len() == 1 { "This plugin has" } else { "These plugins have" },
-            recycle::NAME,
-        );
+        let undo = if recycle::CAN_RESTORE { " and can be restored from History" } else { "" };
+        let what = if items.len() == 1 { "The removed copy is" } else { "Removed copies are" };
+        let body = format!("{what} moved to the {}{undo}. Close your DAW before continuing.", recycle::NAME);
         self.confirm(&title, &items.join("\n"), &body, if applying { "Apply changes" } else { "Remove" }).await
     }
 
@@ -458,7 +454,7 @@ impl Ctx {
                 })
                 .collect()
         };
-        self.change(jobs, |done| format!("Removed the other copy of {}", view::list(done))).await;
+        self.change(jobs, |done| format!("Removed the duplicate of {}", view::list(done))).await;
     }
 
     /// Saves the plugins in the table, as filtered and sorted there.
@@ -469,7 +465,7 @@ impl Ctx {
             (view::csv(&shown), shown.len())
         };
         let picked = rfd::AsyncFileDialog::new()
-            .set_title("Save the plugin list")
+            .set_title("Export plugin list")
             .set_file_name("Plugins.csv")
             .add_filter("Spreadsheet (CSV)", &["csv"])
             .save_file()
@@ -478,10 +474,10 @@ impl Ctx {
         let path = file.path();
         match std::fs::write(path, text) {
             Ok(()) => self.say(
-                format!("Saved {} to {}.", view::count(count, "plugin", "plugins"), path.display()),
+                format!("Exported {} to {}.", view::count(count, "plugin", "plugins"), path.display()),
                 false,
             ),
-            Err(e) => self.say(format!("Couldn't save the list. If it's open in another program, close it first. {e}"), true),
+            Err(e) => self.say(format!("The list could not be exported. If the file is open in another program, close it and try again. {e}"), true),
         }
     }
 

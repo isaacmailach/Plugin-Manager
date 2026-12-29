@@ -39,7 +39,7 @@ pub(crate) fn remove(path: &Path) -> Result<(), OpError> {
         use trash::macos::{DeleteMethod, TrashContextExtMacos};
         bin.set_delete_method(DeleteMethod::NsFileManager);
     }
-    bin.delete(path).map_err(|e| other(format!("The other copy couldn't go to the {NAME}, so it was left alone. {e}")))
+    bin.delete(path).map_err(|e| other(format!("The duplicate could not be moved to the {NAME}, so it was not removed. {e}")))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -64,13 +64,13 @@ pub(crate) fn restore(path: &Path) -> Result<(), OpError> {
                 && (i.original_parent == parent || real(&i.original_parent) == folder)
         })
         .max_by_key(|i| i.time_deleted)
-        .ok_or_else(|| failed(format!("The other copy is no longer in the {NAME}, so this can't be undone.")))?;
-    restore_all([item]).map_err(|e| failed(format!("Couldn't bring the other copy back from the {NAME}. {e}")))
+        .ok_or_else(|| failed(format!("The removed copy is no longer in the {NAME}, so this can't be undone.")))?;
+    restore_all([item]).map_err(|e| failed(format!("The removed copy could not be restored from the {NAME}. {e}")))
 }
 
 #[cfg(target_os = "macos")]
 pub(crate) fn restore(_: &Path) -> Result<(), OpError> {
-    Err(other("The other copy is in the Trash. Open the Trash and drag it back to its folder."))
+    Err(other("The removed copy is in the Trash. Open the Trash and drag it back to its folder."))
 }
 
 /// A temporary folder on the same drive as the user's own files, so its bin can be used.

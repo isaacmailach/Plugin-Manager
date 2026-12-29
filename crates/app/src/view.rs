@@ -75,25 +75,27 @@ pub fn op_name(op: &Op) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// "Name: keeps 2.1 (enabled), removes 2.0 (disabled)", for choosing between two copies.
-/// If the kept one is also about to change sides, "Name: disables 2.1, removes 2.0 (disabled)".
+/// "Name: keep version 2.1 (enabled), remove version 2.0 (disabled)", for choosing between two
+/// copies. If the kept one also changes sides: "Name: disable version 2.1, remove …".
 pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> String {
-    let say = |p: &Plugin| {
+    let say = |p: &Plugin, note: &str| {
         let state = if p.enabled { "enabled" } else { "disabled" };
         match text(&p.meta.version) {
             v if v.is_empty() => format!("the {state} copy"),
-            v => format!("{v} ({state})"),
+            v => format!("version {v} ({state}{note})"),
         }
-    };
-    let verb = match (switching, kept.enabled) {
-        (false, _) => "keeps",
-        (true, true) => "disables",
-        (true, false) => "enables",
     };
     let (a, b) = (text(&kept.meta.version), text(&removed.meta.version));
     let newer = !a.is_empty() && !b.is_empty() && natural(&b, &a) == Ordering::Greater;
-    let note = if newer { ", which is newer" } else { "" };
-    format!("{}: {verb} {}, removes {}{note}", kept.name(), if switching && !a.is_empty() { a.clone() } else { say(kept) }, say(removed))
+    let keep = match (switching, a.is_empty()) {
+        (false, _) => format!("keep {}", say(kept, "")),
+        (true, blank) => {
+            let verb = if kept.enabled { "disable" } else { "enable" };
+            let what = if blank { say(kept, "") } else { format!("version {a}") };
+            format!("{verb} {what}")
+        }
+    };
+    format!("{}: {keep}, remove {}", kept.name(), say(removed, if newer { ", newer" } else { "" }))
 }
 
 /// The plugin list as a spreadsheet file.
@@ -390,12 +392,10 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
     let copy = other.map_or(String::new(), |o| {
         let version = match text(&o.meta.version) {
             v if v.is_empty() => String::new(),
-            v => format!(", version {v}"),
+            v => format!(" (version {v})"),
         };
-        let state = if o.enabled { "an enabled" } else { "a disabled" };
-        format!(
-            "There's also {state} copy{version}. This can happen when an installer puts back a plugin you disabled."
-        )
+        let state = if o.enabled { "An enabled" } else { "A disabled" };
+        format!("{state} copy{version} is also installed.")
     });
     Details {
         path: p.path.to_string_lossy().as_ref().into(),
@@ -417,6 +417,29 @@ mod tests {
         assert_eq!(natural("3.10", "3.9"), Ordering::Greater);
         assert_eq!(natural("pro-q", "Pro-Q"), Ordering::Equal);
         assert_eq!(natural("a", "ab"), Ordering::Less);
+    }
+
+    #[test]
+    fn choosing_a_copy_is_spelled_out() {
+        let add = |enabled, version: &str| Plugin {
+            path: "/VST3/A.vst3".into(),
+            format: Format::Vst3,
+            root: "/VST3".into(),
+            folder_kind: FolderKind::Shared,
+            enabled,
+            meta: pm_core::Metadata {
+                version: Field::new(version, pm_core::Source::FileText),
+                ..Default::default()
+            },
+            perm: PermStatus::Ok,
+        };
+        let (on, off) = (add(true, "3.10"), add(false, "3.9"));
+        assert_eq!(keeping(&on, &off, true), "A: disable version 3.10, remove version 3.9 (disabled)");
+        assert_eq!(
+            keeping(&off, &on, false),
+            "A: keep version 3.9 (disabled), remove version 3.10 (enabled, newer)"
+        );
+        assert_eq!(keeping(&add(false, ""), &on, true), "A: enable the disabled copy, remove version 3.10 (enabled)");
     }
 
     #[test]

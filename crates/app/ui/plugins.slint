@@ -85,7 +85,7 @@ component Row inherits Rectangle {
         }
         if root.item.copies: VerticalLayout {
             alignment: center;
-            Chip { text: "2 copies"; tint: Theme.notice; back: Theme.notice-back; }
+            Chip { text: "Duplicate"; tint: Theme.notice; back: Theme.notice-back; }
         }
         if root.item.locked: VerticalLayout {
             alignment: center;
@@ -184,13 +184,13 @@ component DetailsPanel inherits Rectangle {
                     VerticalLayout {
                         padding: 12px;
                         spacing: 6px;
-                        Label { text: "2 copies"; font-weight: 600; color: Theme.notice; }
+                        Label { text: "Duplicate"; font-weight: 600; color: Theme.notice; }
                         Paragraph { text: Api.details.copy; font-size: 12px; }
                         HorizontalLayout {
                             alignment: start;
                             padding-top: 4px;
                             Btn {
-                                text: "Keep only this copy";
+                                text: "Keep this copy";
                                 primary: true;
                                 clicked => { Api.keep(Api.details.path); }
                             }
@@ -269,7 +269,7 @@ component GroupPanel inherits Rectangle {
         if Api.group.keepable > 0: HorizontalLayout {
             alignment: start;
             Btn {
-                text: Api.group.keepable == 1 ? "Remove 1 other copy" : "Remove " + Api.group.keepable + " other copies";
+                text: Api.group.keepable == 1 ? "Remove 1 duplicate" : "Remove " + Api.group.keepable + " duplicates";
                 clicked => { Api.keep-selected(); }
             }
         }
@@ -341,8 +341,8 @@ export component PluginsPage inherits Rectangle {
                         height: 32px;
                         // Plugins can only be locked on Windows.
                         model: Api.permissions-supported
-                            ? ["All plugins", "Enabled", "Disabled", "Changed", "Two copies", "Locked"]
-                            : ["All plugins", "Enabled", "Disabled", "Changed", "Two copies"];
+                            ? ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates", "Locked"]
+                            : ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates"];
                         selected => { Api.filter(search.text, self.current-index); }
                     }
                     if Api.many-formats: Dropdown {
