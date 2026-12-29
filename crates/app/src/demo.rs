@@ -1,5 +1,5 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
-//! `cargo run -- --demo` (add a page number, 0 to 3, to open that page, or 4 for
+//! `cargo run -- --demo` (add a page number, 0 to 2, to open that page, 3 for Settings, or 4 for
 //! the first-start screen).
 
 use crate::app::{Choice, State};

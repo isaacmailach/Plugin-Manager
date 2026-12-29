@@ -195,7 +195,7 @@ export component MenuRow inherits Rectangle {
         spacing: Theme.margin;
         Icon {
             source: @image-url("../assets/icons/check.svg");
-            color: Theme.accent-line;
+            color: Theme.accent;
             visible: root.chosen;
         }
         Label { horizontal-stretch: 1; text: root.text; }
@@ -284,6 +284,47 @@ export component BoxRow inherits HorizontalLayout {
     }
 }
 
+// A heading and a sentence, with room for buttons on the right.
+export component Heading inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: Theme.between;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Paragraph { text: root.title; color: Theme.heading; }
+        if root.note != "": Paragraph { text: root.note; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: end;
+        @children
+    }
+}
+
+// A message with a button that dismisses it.
+export component Notice inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> bad;
+    callback dismissed;
+    spacing: Theme.between;
+    Paragraph {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: root.bad ? Theme.warn : Theme.text;
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        IconButton {
+            icon: @image-url("../assets/icons/x.svg");
+            label: "Dismiss";
+            clicked => { root.dismissed(); }
+        }
+    }
+}
+
 // An on/off switch. `waiting` rings it while a change hasn't been applied.
 export component Toggle inherits Rectangle {
     in property <bool> on;
@@ -293,7 +334,7 @@ export component Toggle inherits Rectangle {
     width: 32px;
     height: 18px;
     border-radius: 9px;
-    background: on ? Theme.ok : Theme.off;
+    background: on ? Theme.accent : Theme.off;
     animate background { duration: 120ms; }
     accessible-role: switch;
     accessible-label: label;
@@ -308,14 +349,14 @@ export component Toggle inherits Rectangle {
         height: 26px;
         border-radius: 13px;
         border-width: 1.5px;
-        border-color: Theme.accent-line;
+        border-color: Theme.accent;
     }
     Rectangle {
         x: root.on ? root.width - self.width - 3px : 3px;
         width: 12px;
         height: 12px;
         border-radius: 6px;
-        background: root.on ? Theme.on-ok : Theme.on-off;
+        background: root.on ? Theme.on-accent : Theme.off-knob;
         animate x { duration: 120ms; easing: ease-out; }
     }
     TouchArea { clicked => { root.toggled(); } }
@@ -331,7 +372,7 @@ export component SearchField inherits Rectangle {
     vertical-stretch: 0;
     border-radius: Theme.radius;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.accent-line : touch.has-hover ? Theme.line : transparent;
+    border-color: input.has-focus ? Theme.accent : touch.has-hover ? Theme.line : transparent;
 
     touch := TouchArea {
         mouse-cursor: MouseCursor.text;
@@ -395,6 +436,7 @@ export component Dialog inherits Rectangle {
     in property <string> title;
     in property <bool> closable: true;
     in property <color> shade: #00000080;
+    in property <length> fixed-height;      // otherwise it fits the content
     callback closed;
     background: shade;
     TouchArea { clicked => { if (root.closable) { root.closed(); } } }
@@ -410,7 +452,7 @@ export component Dialog inherits Rectangle {
     }
     Popup {
         width: min(640px, root.width - 2 * Theme.edge);
-        height: min(content.preferred-height, root.height - 2 * Theme.edge);
+        height: min(root.fixed-height > 0 ? root.fixed-height : content.preferred-height, root.height - 2 * Theme.edge);
         accessible-role: groupbox;
         accessible-label: root.title;
         TouchArea { }

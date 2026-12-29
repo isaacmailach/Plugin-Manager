@@ -1,7 +1,7 @@
-import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, Group, Box, BoxRow, Rule, Divider, Toggle } from "controls.slint";
-import { Api, FormatRow, RepairRow } from "types.slint";
+import { Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Heading } from "controls.slint";
+import { Api, RepairRow } from "types.slint";
 
 component Page inherits ScrollView {
     in property <string> intro;
@@ -17,25 +17,6 @@ component Page inherits ScrollView {
             if root.intro != "": Paragraph { text: root.intro; }
             @children
         }
-    }
-}
-
-// A heading and a sentence, with room for buttons on the right.
-component Heading inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> note;
-    spacing: Theme.between;
-    VerticalLayout {
-        horizontal-stretch: 1;
-        alignment: center;
-        spacing: 2px;
-        Paragraph { text: root.title; color: Theme.heading; }
-        if root.note != "": Paragraph { text: root.note; }
-    }
-    VerticalLayout {
-        horizontal-stretch: 0;
-        alignment: end;
-        @children
     }
 }
 
@@ -128,89 +109,6 @@ export component HistoryPage inherits Page {
                 detail: item.when + (item.undone ? ", undone" : "");
                 if item.can-undo: TextButton { text: "Undo"; clicked => { Api.undo(item.index); } }
             }
-        }
-    }
-}
-
-// A line with a switch in front.
-component SwitchRow inherits HorizontalLayout {
-    in property <bool> on;
-    in property <string> title;
-    in property <string> detail;
-    in property <string> label: title;
-    callback toggled();
-    padding-left: Theme.margin;
-    VerticalLayout {
-        alignment: center;
-        Toggle { on: root.on; label: root.label; toggled => { root.toggled(); } }
-    }
-    BoxRow {
-        padding-left: Theme.margin;
-        title: root.title;
-        detail: root.detail;
-        @children
-    }
-}
-
-export component SettingsPage inherits Page {
-    VerticalLayout {
-        spacing: Theme.rows;
-        Heading {
-            title: "Plugin formats and folders";
-            note: "Disabled plugins are moved to a separate folder beside the original, where DAWs do not find them.";
-        }
-        for format in Api.formats: Box {
-            SwitchRow {
-                on: format.on;
-                title: format.name;
-                detail: format.about + ".";
-                label: "Scan " + format.name;
-                toggled => { Api.set-format(format.id, !format.on); }
-                if format.on: TextButton { text: "Add folder"; clicked => { Api.add-folder(format.id); } }
-            }
-            if format.on && format.folders.length > 0: VerticalLayout {
-                spacing: Theme.gap;
-                for item in format.folders: VerticalLayout {
-                    spacing: Theme.gap;
-                    Rule { }
-                    HorizontalLayout {
-                        // In line with the format's name.
-                        padding-left: Theme.margin + 32px + Theme.margin;
-                        BoxRow {
-                            title: item.path;
-                            detail: item.note;
-                            if item.removable: TextButton {
-                                text: "Remove";
-                                clicked => { Api.remove-folder(format.id, item.path); }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if Api.permissions-supported: VerticalLayout {
-        spacing: Theme.rows;
-        Heading { title: "32-bit plugins"; }
-        Box {
-            SwitchRow {
-                on: Api.include-32bit;
-                title: "Include 32-bit plugins";
-                detail: "Also scans the folders for 32-bit plugins. Most current DAWs, including Cubase, cannot use them.";
-                toggled => { Api.set-include-32bit(!Api.include-32bit); }
-            }
-        }
-    }
-    VerticalLayout {
-        spacing: Theme.rows;
-        Heading {
-            title: "About";
-            note: "Version " + Api.version + ". Plugin files are read but never loaded, so iLok windows cannot appear.";
-        }
-        Rectangle {
-            height: 100px;
-            // Slint's badge has blank space around it.
-            AboutSlint { x: -Theme.inset; width: 106px; height: 100px; }
         }
     }
 }

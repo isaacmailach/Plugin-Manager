@@ -908,7 +908,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     if let Some(page) = crate::demo::requested() {
         crate::demo::fill(&mut ctx.state.borrow_mut());
         ctx.refresh();
-        ui.set_page(page % 4);
+        ui.set_page(page % 3);
+        ui.set_settings(page == 3);
         if std::env::args().any(|a| a == "--dark") {
             ui.invoke_use_dark();
         }

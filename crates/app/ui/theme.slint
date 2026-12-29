@@ -5,13 +5,16 @@ import { Palette } from "std-widgets.slint";
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
-    // Violet is the only accent: the main button, the field being edited and the current choice.
-    out property <color> accent: #b29bf4;
-    out property <color> on-accent: #101214;
+    // Violet is the only accent: the main button, switches, the field being edited and the current choice.
+    // On white it needs a darker shade of the same violet to stand out.
+    out property <color> accent: dark ? #b29bf4 : #7656d6;
+    out property <color> on-accent: dark ? #101214 : #ffffff;
     out property <color> accent-hover: lighten(accent, 16);
     out property <color> accent-pressed: lighten(accent, 28);
-    // The same violet for thin lines and checks, dark enough to see on white.
-    out property <color> accent-line: dark ? accent : #7656d6;
+
+    // Switches that are off
+    out property <color> off: dark ? #4a515a : #b4bbc3;
+    out property <color> off-knob: dark ? #b9c0c7 : #ffffff;
 
     // Surfaces
     out property <color> background: dark ? #101214 : #f3f4f6;
@@ -27,11 +30,7 @@ export global Theme {
     out property <color> heading: dark ? #ffffff : #000000;
     out property <color> dim: dark ? #9aa2ab : #59616a;
 
-    // Meaning. These don't follow the accent.
-    out property <color> ok: dark ? #5fc48a : #2c8f58;
-    out property <color> on-ok: dark ? #101214 : #ffffff;
-    out property <color> off: dark ? #4a515a : #b4bbc3;
-    out property <color> on-off: dark ? #b9c0c7 : #ffffff;
+    // Problems. This doesn't follow the accent.
     out property <color> warn: dark ? #f0a58a : #a03f1b;
 
     // Text
