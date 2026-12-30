@@ -202,7 +202,7 @@ fn vendor_rows(s: &State) -> Vec<VendorRow> {
 }
 
 /// What the panel says when several plugins are selected.
-fn group(s: &State) -> Group {
+pub fn group(s: &State) -> Group {
     const MOST: usize = 100;
     let chosen: Vec<&Plugin> = s.visible().into_iter().filter(|p| s.selection.contains(&p.path)).collect();
     let mut names: Vec<String> = chosen.iter().take(MOST).map(|p| p.name()).collect();
@@ -237,10 +237,12 @@ fn status(s: &State, p: &Plugin) -> String {
 }
 
 pub fn refresh(api: &Api, s: &State) {
+    let current = s.selection.current(&s.shown_paths());
     let rows = s
         .visible()
         .into_iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
             let changed = s.pending.contains(&p.path);
             PluginRow {
                 path: p.path.to_string_lossy().as_ref().into(),
@@ -256,6 +258,7 @@ pub fn refresh(api: &Api, s: &State) {
                 locked: p.perm.needs_repair(),
                 status: status(s, p).into(),
                 selected: s.selection.contains(&p.path),
+                current: current == Some(i),
             }
         })
         .collect::<Vec<_>>();
@@ -463,7 +466,6 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
         line("Manufacturer", text(&m.vendor)),
         line("Category", category(p)),
         line("Plugin version", text(&m.version)),
-        line("File", breakable(&p.path.display().to_string())),
     ];
     if p.format == Format::Vst3 {
         lines.insert(3, line("VST version", text(&m.sdk_version)));
@@ -488,6 +490,7 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
         name: p.name().into(),
         subtitle: format!("{}, {}", p.format.label(), if p.enabled { "enabled" } else { "disabled" }).into(),
         lines: model(lines),
+        file: breakable(&p.path.display().to_string()).into(),
         contains: m.contains.join(", ").into(),
         problem: problem.into(),
         copy: copy.into(),

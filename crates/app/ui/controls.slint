@@ -171,6 +171,22 @@ export component ShortText {
     }
 }
 
+// Marks what the keyboard is on.
+export component Ring inherits Rectangle {
+    border-width: 1.5px;
+    border-radius: Theme.radius;
+    border-color: Theme.text;
+}
+
+export global Keyboard {
+    in-out property <bool> used;    // since the last click in the list, so it shows where the keyboard is
+    // Who should take the keyboard when what had it is gone: the page, or the pop-up over it.
+    in-out property <int> page;
+    in-out property <int> dialog;
+    public function to-page() { page += 1; }
+    public function to-dialog() { dialog += 1; }
+}
+
 // What all buttons share: the highlight, the keyboard and the accessibility details.
 component Press inherits Rectangle {
     in property <string> label;
@@ -210,6 +226,7 @@ component Press inherits Rectangle {
         pointer-event(e) => { root.pointer(e); }
     }
     @children
+    if focus.has-focus: Ring { }
 }
 
 export component TextButton inherits Press {
@@ -232,6 +249,57 @@ export component TextButton inherits Press {
         label: root.tip;
         width: root.width;
         height: root.height;
+    }
+}
+
+// Looks like plain text until the mouse is on it, like the file's name in AV Streamer.
+export component Link inherits VerticalLayout {
+    in property <string> text;
+    in property <string> tip;
+    callback clicked();
+    Rectangle {
+        property <bool> lit: touch.has-hover || focus.has-focus;
+        preferred-height: plain.preferred-height;
+        accessible-role: button;
+        accessible-label: root.tip;
+        accessible-description: root.text;
+        accessible-action-default => { root.clicked(); }
+        // Always there, because it decides the height.
+        plain := Paragraph {
+            width: 100%;
+            text: root.text;
+            color: Theme.text;
+            opacity: parent.lit ? 0 : 1;
+        }
+        if self.lit: StyledText {
+            y: -Theme.lift;
+            width: 100%;
+            height: 100%;
+            text: @markdown("<u>\{root.text}</u>");
+            default-color: Theme.text;
+            default-font-size: Theme.font;
+        }
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(e) => {
+                if (e.text == " " || e.text == Key.Return) {
+                    root.clicked();
+                    return accept;
+                }
+                reject
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+            pointer-event(e) => { wait.pointer(e); }
+        }
+        wait := TipWait {
+            hovered: touch.has-hover;
+            label: root.tip;
+            width: 100%;
+            height: 100%;
+        }
     }
 }
 
@@ -510,6 +578,7 @@ export component Toggle inherits Rectangle {
     in property <bool> on;
     in property <bool> waiting;
     in property <string> label;
+    in property <bool> tab-stop: true;  // Tab reaches it
     callback toggled;
     width: Theme.switch-width;
     height: Theme.switch-height;
@@ -523,6 +592,7 @@ export component Toggle inherits Rectangle {
     accessible-action-default => { root.toggled(); }
 
     focus := FocusScope {
+        enabled: root.tab-stop;
         focus-on-click: false;
         key-pressed(e) => {
             if (e.text == " " || e.text == Key.Return) {
@@ -532,13 +602,12 @@ export component Toggle inherits Rectangle {
             reject
         }
     }
-    if root.waiting || focus.has-focus: Rectangle {
+    if root.waiting || focus.has-focus: Ring {
         x: -4px;
         y: -4px;
         width: root.width + 8px;
         height: root.height + 8px;
         border-radius: self.height / 2;
-        border-width: 1.5px;
         border-color: focus.has-focus ? Theme.text : Theme.accent;
     }
     Rectangle {
@@ -552,11 +621,12 @@ export component Toggle inherits Rectangle {
     TouchArea { clicked => { root.toggled(); } }
 }
 
-// A search field. The outline shows only under the mouse or while typing.
+// A search field. The outline shows only under the mouse or while typing. Esc clears it.
 export component SearchField inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;
     callback edited(string);
+    callback left(bool);        // with the keyboard, and whether that was the down arrow
     public function focus-input() { input.focus(); }
     function clear() {
         input.text = "";
@@ -602,6 +672,17 @@ export component SearchField inherits Rectangle {
                 accessible-role: text-input;
                 accessible-label: root.placeholder;
                 edited => { root.edited(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape && self.text != "") {
+                        root.clear();
+                        return accept;
+                    }
+                    if (e.text == Key.Escape || e.text == Key.Return || e.text == Key.DownArrow) {
+                        root.left(e.text == Key.DownArrow);
+                        return accept;
+                    }
+                    reject
+                }
             }
         }
         Rectangle {
@@ -610,35 +691,28 @@ export component SearchField inherits Rectangle {
             accessible-role: button;
             accessible-label: "Clear search";
             accessible-action-default => { root.clear(); }
-            clear-focus := FocusScope {
-                enabled: input.text != "";
-                focus-on-click: false;
-                key-pressed(e) => {
-                    if (e.text == " " || e.text == Key.Return) {
-                        root.clear();
-                        return accept;
-                    }
-                    reject
-                }
-            }
             clear-touch := TouchArea { clicked => { root.clear(); } }
             Icon {
                 width: 100%;
                 height: 100%;
                 glyph: Icons.x;
-                color: clear-touch.has-hover || clear-focus.has-focus ? Theme.text : Theme.dim;
+                color: clear-touch.has-hover ? Theme.text : Theme.dim;
             }
         }
     }
 }
 
-// Darkens the window and shows a title with content below it.
+// Darkens the window and shows a title with content below it. Esc closes it, and Enter is its main button.
 export component Dialog inherits Fade {
     in property <string> title;
     in property <bool> closable: true;
     in property <color> shade: Theme.shade;
     in property <length> fixed-height;      // otherwise it fits the content
     callback closed;
+    callback confirmed;
+    callback scrolled(KeyEvent) -> EventResult;     // for the list in it, if any
+    property <int> back: Keyboard.dialog;
+    changed back => { root.refocus(); }
     background: shade;
     // Takes the keyboard back when the button that had it is gone.
     public function refocus() { keys.focus(); }
@@ -650,9 +724,17 @@ export component Dialog inherits Fade {
                 root.closed();
                 return accept;
             }
-            // Would go to the window behind.
-            if (e.text == Key.Backtab && self.has-focus) { return accept; }
-            reject
+            // On to the last control, instead of the window behind.
+            if ((e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift)) && self.has-focus) {
+                end.focus();
+                return reject;
+            }
+            // Not while it's held down since before this opened.
+            if (e.text == Key.Return && self.has-focus) {
+                if (!e.repeat) { root.confirmed(); }
+                return accept;
+            }
+            root.scrolled(e)
         }
         TouchArea { clicked => { if (root.closable) { root.closed(); } } }
         Popup {
@@ -690,10 +772,12 @@ export component Dialog inherits Fade {
             }
         }
         // After the last control, Tab starts again instead of reaching the window behind.
-        FocusScope {
+        end := FocusScope {
             width: 0;
             height: 0;
-            changed has-focus => { if (self.has-focus) { root.refocus(); } }
+            property <bool> by-tab;
+            focus-gained(reason) => { self.by-tab = reason == FocusReason.tab-navigation; }
+            changed has-focus => { if (self.has-focus && self.by-tab) { root.refocus(); } }
         }
     }
 }
@@ -739,21 +823,38 @@ export component ScrollBar inherits TouchArea {
     }
 }
 
-// Scrolls up and down.
+// Scrolls up and down, also with the keyboard.
 export component Scroll inherits Rectangle {
     in property <length> gap: Theme.edge;   // to the right of the content, for the scroll bar
     vertical-stretch: 1;
     horizontal-stretch: 1;
-    view := ScrollView {
-        width: 100%;
-        height: 100%;
-        // Or one long word would make everything wider than the space there is.
-        content-width: self.visible-width;
-        vertical-scrollbar-policy: always-off;
-        horizontal-scrollbar-policy: always-off;
-        property <length> place: self.content-y;
-        changed place => { Tip.hide(); }    // what it belongs to has moved
-        @children
+    function to(place: length) { view.content-y = clamp(place, min(0px, view.visible-height - view.content-height), 0px); }
+    public function take-focus() { keys.focus(); }
+    public function key(e: KeyEvent) -> EventResult {
+        if (e.modifiers.control || e.modifiers.alt) { return reject; }
+        if (e.text == Key.DownArrow) { to(view.content-y - Theme.row); return accept; }
+        if (e.text == Key.UpArrow) { to(view.content-y + Theme.row); return accept; }
+        if (e.text == Key.PageDown) { to(view.content-y - view.visible-height + Theme.row); return accept; }
+        if (e.text == Key.PageUp) { to(view.content-y + view.visible-height - Theme.row); return accept; }
+        if (e.text == Key.Home) { to(0px); return accept; }
+        if (e.text == Key.End) { to(-view.content-height); return accept; }
+        reject
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => { root.key(e) }
+        view := ScrollView {
+            width: 100%;
+            height: 100%;
+            // Or one long word would make everything wider than the space there is.
+            content-width: self.visible-width;
+            vertical-scrollbar-policy: always-off;
+            horizontal-scrollbar-policy: always-off;
+            property <length> place: self.content-y;
+            changed place => { Tip.hide(); }    // what it belongs to has moved
+            @children
+        }
     }
     ScrollBar {
         x: parent.width - self.width;

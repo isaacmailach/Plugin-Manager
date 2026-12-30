@@ -12,6 +12,7 @@ export struct PluginRow {
     locked: bool,
     status: string,     // anything else worth knowing, such as "Duplicate"; usually blank
     selected: bool,
+    current: bool,      // where the arrow keys start
 }
 
 export struct ColumnWidths {
@@ -50,6 +51,7 @@ export struct Details {
     name: string,
     subtitle: string,
     lines: [InfoLine],
+    file: string,       // the path, ready to wrap
     contains: string,
     problem: string,    // blank when permissions are fine
     copy: string,       // about the other copy, or blank if there isn't one
@@ -171,6 +173,8 @@ export global Api {
     callback save-columns();
     callback select(string, bool, bool); // with Ctrl, with Shift
     callback select-all();
+    callback step(int, bool) -> int;    // moves the selection by this many rows, with Shift; the row it ends up at
+    callback toggle-selected() -> bool; // false if nothing on show is selected
     callback set-selected(bool);
     callback repair-selected();
     callback close-details();

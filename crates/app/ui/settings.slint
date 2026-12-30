@@ -27,11 +27,12 @@ export component Settings inherits Dialog {
     title: "Settings";
     // The same height whatever is switched on, so the switches stay where they are.
     fixed-height: 640px;
+    scrolled(e) => { view.key(e) }
     // Only what was done here. An older message stays in the window.
     property <string> notice: Api.message-new ? Api.message : "";
     area := Rectangle {
         vertical-stretch: 1;
-        Scroll {
+        view := Scroll {
             x: 0;
             y: 0;
             // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.

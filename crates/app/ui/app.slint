@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Box, BoxRow, Rule, Fade, Popup, Dialog, Scroll, Tip, TipLayer } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Box, BoxRow, Rule, Fade, Popup, Dialog, Scroll, Tip, TipLayer, Keyboard } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage, NoticeLine } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -27,41 +27,54 @@ export component App inherits Window {
     background: Theme.background;
     default-font-family: "Segoe UI";
     default-font-size: Theme.font;
-    forward-focus: keys;
 
     // Sees every key press first, wherever the cursor is.
     keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // Closing a pop-up removes whatever had the keyboard, so it goes to what was behind it.
+        function back() {
+            if (Api.asking || Api.choosing) { return; }     // these take it when they open
+            if (root.settings || root.updating) { Keyboard.to-dialog(); } else { Keyboard.to-page(); }
+        }
+        property <bool> covered: Api.asking || Api.choosing || root.settings || root.updating;
         property <bool> asking: Api.asking;
-        changed asking => {
-            // Closing a dialog removes whatever had focus, so take it back.
-            if (!self.asking) { self.focus(); }
-        }
+        changed asking => { if (!self.asking) { self.back(); } }
         property <bool> choosing: Api.choosing;
-        changed choosing => {
-            if (!self.choosing) { self.focus(); }
-        }
+        changed choosing => { if (!self.choosing) { self.back(); } }
+        property <bool> settings: root.settings;
+        changed settings => { if (!self.settings) { self.back(); } }
+        property <bool> updating: root.updating;
+        changed updating => { if (!self.updating) { self.back(); } }
         property <bool> busy: Api.busy != "";
         changed busy => {
             Tip.hide();     // its button may be gone
             // The button that started it may be gone.
-            if (!self.busy && !root.settings && !root.updating && !Api.asking && !Api.choosing) { self.focus(); }
-        }
-        property <bool> settings: root.settings;
-        changed settings => {
-            if (!self.settings) { self.focus(); }
-        }
-        property <bool> updating: root.updating;
-        changed updating => {
-            if (!self.updating) { self.focus(); }
+            if (!self.busy && !self.covered) { self.back(); }
         }
         capture-key-pressed(e) => {
             Tip.hide();
+            Keyboard.used = true;
             if (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && (e.text == "q" || e.text == "Q")) {
                 Api.quit();
                 return accept;
             }
             // Nothing can be pressed while the window is covered.
             if (self.busy) { return accept; }
+            if (self.covered) { return reject; }
+            if (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && (e.text == "f" || e.text == "F")) {
+                plugins.search-focus();
+                root.page = 0;
+                return accept;
+            }
+            if (e.text == Key.F5) {
+                if (!e.repeat) { Api.rescan(); }
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == Key.Tab || e.text == Key.Backtab)) {
+                root.page = mod(root.page + (e.modifiers.shift ? 2 : 1), 3);
+                return accept;
+            }
             reject
         }
 
@@ -155,6 +168,7 @@ export component App inherits Window {
         if root.updating: update := Dialog {
             title: "Update to version " + Api.update-version;
             closed => { if (Api.cancel-update()) { root.updating = false; } }
+            confirmed => { if (Api.update-action != "" && Api.update-ready) { Api.start-update(); } }
             Paragraph { text: Api.update-note; }
             Box {
                 BoxRow {
@@ -183,6 +197,8 @@ export component App inherits Window {
         if Api.asking: Dialog {
             title: Api.ask.title;
             closed => { Api.answer(false); }
+            confirmed => { Api.answer(true); }
+            scrolled(e) => { list.key(e) }
             if Api.ask-options.length > 0: Box {
                 BoxRow {
                     title: "Copy to keep";

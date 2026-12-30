@@ -1,8 +1,11 @@
 import { Theme } from "theme.slint";
-import { ShortText, Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Divider, Rule, Scroll, Heading } from "controls.slint";
+import { ShortText, Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Divider, Rule, Scroll, Heading, Keyboard } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits Scroll {
+    init => { self.take-focus(); }
+    property <int> back: Keyboard.page;
+    changed back => { self.take-focus(); }
     HorizontalLayout {
         alignment: center;
         VerticalLayout {
