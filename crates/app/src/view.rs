@@ -231,14 +231,17 @@ fn group(s: &State) -> Group {
     }
 }
 
-/// "Locked, duplicate, 32-bit", or whichever of those apply.
+/// What follows "Locked" in the Status column, or stands there alone: "Duplicate, 32-bit", or
+/// whichever of those apply.
 fn status(s: &State, p: &Plugin) -> String {
     let notes = [
-        (p.perm.needs_repair(), "locked"),
         (s.copies.contains_key(&p.path), "duplicate"),
         (is_32bit_folder(&p.root), "32-bit"),
     ];
     let text = notes.iter().filter(|n| n.0).map(|n| n.1).collect::<Vec<_>>().join(", ");
+    if p.perm.needs_repair() && !text.is_empty() {
+        return format!(", {text}");
+    }
     let mut letters = text.chars();
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
@@ -260,8 +263,8 @@ pub fn refresh(api: &Api, s: &State) {
                 format: p.format.short_label().into(),
                 enabled: s.will_be_enabled(p),
                 changed,
+                locked: p.perm.needs_repair(),
                 status: status(s, p).into(),
-                problem: p.perm.needs_repair() || s.copies.contains_key(&p.path),
                 selected: s.selection.contains(&p.path),
             }
         })

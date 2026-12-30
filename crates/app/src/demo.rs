@@ -130,7 +130,7 @@ fn add_many(s: &mut State) {
         if i % 5 == 0 {
             p.meta.category = None;
         }
-        if i % 8 == 1 {
+        if i % 7 == 1 {
             let mut old = p.clone();
             old.path = pm_core::folders::disabled_root(&p.root).join(p.file_name());
             old.enabled = false;

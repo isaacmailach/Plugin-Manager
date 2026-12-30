@@ -213,7 +213,12 @@ component Row inherits Rectangle {
             if Api.many-formats: Label { width: Columns.format; text: root.item.format; color: Theme.dim; }
             Label { width: Columns.version; text: root.item.version; color: Theme.dim; }
             Label { width: Columns.vst; text: root.item.vst; color: Theme.dim; }
-            Label { horizontal-stretch: 1; text: root.item.status; color: root.item.problem ? Theme.warn : Theme.dim; }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                // Only what needs fixing is in the color for problems.
+                if root.item.locked: Label { text: "Locked"; overflow: clip; color: Theme.warn; }
+                Label { horizontal-stretch: 1; text: root.item.status; color: Theme.dim; }
+            }
         }
     }
 }
@@ -277,17 +282,18 @@ component Line inherits VerticalLayout {
     }
 }
 
-// Something to fix, with the button that fixes it.
+// Something to look at, with the button that settles it.
 component Problem inherits Box {
     in property <string> title;
     in property <string> text;
     in property <string> action;
+    in property <color> title-color: Theme.text;
     callback clicked;
     VerticalLayout {
         padding: Theme.margin;
         padding-top: Theme.leading;
         padding-bottom: Theme.leading;
-        Paragraph { text: root.title; color: Theme.warn; }
+        Paragraph { text: root.title; color: root.title-color; }
         Paragraph { text: root.text; }
     }
     Rule { }
@@ -303,6 +309,7 @@ component DetailsPanel inherits Panel {
     folder: Api.details.path;
     if Api.details.problem != "": Problem {
         title: "Locked";
+        title-color: Theme.warn;
         text: Api.details.problem;
         action: "Repair";
         clicked => { Api.repair(Api.details.path); }

@@ -9,8 +9,8 @@ export struct PluginRow {
     format: string,
     enabled: bool,      // what it will be once changes are applied
     changed: bool,      // waiting to be applied
-    status: string,     // such as "Locked"; usually blank
-    problem: bool,      // the status is something to fix
+    locked: bool,
+    status: string,     // anything else worth knowing, such as "Duplicate"; usually blank
     selected: bool,
 }
 
