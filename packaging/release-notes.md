@@ -6,13 +6,14 @@
 The app isn't signed, so Windows and Mac may warn you the first time you open it.
 
 **New in this version**
-- An "Update available" button appears when there's a new version. On Windows, it downloads the installer, checks that it's genuine and installs it. This is the first version with the button, so install this one yourself.
-- A new look and a new icon, in dark and light.
-- An Issues page lists plugins that are locked or installed more than once. You can choose which copy to keep, or resolve all duplicates at once.
-- The list of plugins can be exported as a CSV file.
-- The Name, Manufacturer and Category columns can be resized.
+- The details panel shows why a plugin is locked, or which other copy is installed, in a box with the button that fixes it.
+- With the details panel open, Manufacturer and Category become a little narrower so the Status column stays visible.
+- Settings only shows messages about something you did there.
 
 **Fixed in this version**
-- More plugins show their manufacturer, read from the signature in the plugin file.
+- Opening version 0.4.0 or older after a newer one no longer loses your history. If that already happened, this version brings it back.
+- The Linux version starts on Ubuntu 24.04 and other systems with glibc 2.39 or newer. Before, it needed glibc 2.43.
+
+If you have 0.5.0 on Windows, choose "Update available" in the app to install this version.
 
 The Mac and Linux versions pass their tests but haven't been tried with real plugins on a studio computer.
