@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Glyph, Icons } from "icons.slint";
+import { Api } from "types.slint";
 
 // The parts every screen is made of. Spacing lives here, so screens only stack these.
 
@@ -68,7 +69,7 @@ export component Fade inherits Rectangle {
     init => { root.shown = 1; }
 }
 
-// The name of the button under the mouse. There's only one, drawn by `TipLayer` over the whole window.
+// The name of the button under the mouse, or a text that's cut short. There's only one, drawn by `TipLayer` over the whole window.
 export global Tip {
     out property <string> text;
     out property <Point> place;
@@ -89,6 +90,84 @@ export global Tip {
     public function hide() {
         shown = false;
         recent = false;
+    }
+}
+
+// Shows the tooltip of what it covers once the mouse has stopped there.
+component TipWait {
+    in property <bool> hovered;
+    in property <string> label;
+    in property <bool> at-right;
+    public function pointer(e: PointerEvent) {
+        if (e.kind == PointerEventKind.down) {
+            wait.running = false;
+            Tip.hide();
+        } else if (wait.running) {
+            wait.restart();     // waits until the mouse stops
+        }
+    }
+    changed hovered => {
+        wait.running = root.hovered;
+        if (!root.hovered) { Tip.shown = false; }
+    }
+    wait := Timer {
+        running: false;
+        interval: Tip.recent ? 1ms : 500ms;
+        triggered => {
+            self.running = false;
+            Tip.show(root.label, root.absolute-position, root.width, root.height, root.at-right);
+        }
+    }
+}
+
+component PlainText inherits Text {
+    y: -Theme.lift;
+    height: 100%;
+    font-size: Theme.font;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+// One line of text that's cut short when there's no room, with all of it in a tooltip.
+export component ShortText {
+    in property <string> text;
+    in property <string> end;       // the last folder of a path, which stays when the folders before it are cut short
+    in property <color> color: Theme.text;
+    property <length> end-width: end == "" ? 0px : finish.preferred-width;
+    out property <length> natural: all.preferred-width + end-width;
+    property <bool> cut: natural > self.width + 0.5px;
+    property <length> room: max(0px, root.width - finish.width);    // for the text before the end
+    height: Theme.control;
+    accessible-role: AccessibleRole.text;
+    accessible-label: text + end;
+    // These two aren't shown. They tell how wide the text is, before and after it's cut short.
+    all := PlainText { x: 0; visible: false; text: root.text; }
+    shown := PlainText {
+        x: 0;
+        visible: false;
+        text: root.cut && root.end != "" ? Api.short-path(root.text, root.room / max(1px, all.preferred-width)) : root.text;
+    }
+    start := PlainText {
+        x: 0;
+        width: min(shown.preferred-width, root.room);
+        text: shown.text;
+        color: root.color;
+        overflow: elide;
+    }
+    finish := PlainText {
+        x: start.width;
+        width: min(root.end-width, root.width);
+        text: root.end;
+        color: root.color;
+    }
+    if root.cut: TouchArea {
+        pointer-event(e) => { tip.pointer(e); }
+        tip := TipWait {
+            hovered: parent.has-hover;
+            label: root.text + root.end;
+            width: root.width;
+            height: root.height;
+        }
     }
 }
 
@@ -172,25 +251,13 @@ export component IconButton inherits Press {
         alignment: center;
         Icon { glyph: root.icon; color: root.lit ? Theme.text : Theme.dim; }
     }
-    changed hovered => {
-        wait.running = root.hovered;
-        if (!root.hovered) { Tip.shown = false; }
-    }
-    pointer(e) => {
-        if (e.kind == PointerEventKind.down) {
-            wait.running = false;
-            Tip.hide();
-        } else if (wait.running) {
-            wait.restart();     // waits until the mouse stops
-        }
-    }
-    wait := Timer {
-        running: false;
-        interval: Tip.recent ? 1ms : 500ms;
-        triggered => {
-            self.running = false;
-            Tip.show(root.label, root.absolute-position, root.width, root.height, root.at-right);
-        }
+    pointer(e) => { tip.pointer(e); }
+    tip := TipWait {
+        hovered: root.hovered;
+        label: root.label;
+        at-right: root.at-right;
+        width: root.width;
+        height: root.height;
     }
 }
 
@@ -295,12 +362,14 @@ export component TipLayer {
         x: max(0px, !Tip.at-right && Tip.place.x + self.width <= root.width
             ? Tip.place.x : Tip.place.x + Tip.width - self.width);
         y: below + self.height <= root.height ? below : Tip.place.y - Theme.leading - self.height;
-        width: self.preferred-width;
+        width: min(line.preferred-width + 2 * Theme.margin, 600px, root.width - 2 * Theme.edge);
         height: self.preferred-height;
+        // Not shown. How wide the text is on one line.
+        line := Text { visible: false; text: Tip.text; font-size: Theme.font; }
         Popup {
-            HorizontalLayout {
+            VerticalLayout {
                 padding: Theme.margin;
-                Label { text: Tip.text; overflow: clip; }
+                Paragraph { text: Tip.text; color: Theme.text; }
             }
         }
     }
@@ -349,36 +418,40 @@ export component Rule inherits Rectangle {
     background: Theme.line;
 }
 
-// A line in a box: a name, a few words about it, and buttons on the right. It only gets higher when they don't fit.
+// A line in a box: a name, a few words about it, and buttons on the right.
 export component BoxRow inherits HorizontalLayout {
     in property <string> title;
+    in property <string> title-end;     // stays when the title is cut short
+    in property <color> title-color: Theme.text;
     in property <string> detail;
-    in property <bool> buttons;     // has some, so there's a line before them
+    in property <bool> buttons;         // has some, so there's a line before them
     padding-left: Theme.margin;
     spacing: Theme.gap;
-    VerticalLayout {
+    texts := Rectangle {
         horizontal-stretch: 1;
-        alignment: center;
-        Paragraph { text: root.title; color: Theme.text; }
-    }
-    if root.detail != "": VerticalLayout {
-        horizontal-stretch: 0;
-        alignment: center;
-        padding-left: Theme.margin;
-        // Without buttons it ends where their text would.
-        padding-right: root.buttons ? Theme.margin : Theme.margin - Theme.gap;
-        Paragraph { text: root.detail; }
+        height: Theme.control;
+        // Without buttons the detail ends where their text would.
+        property <length> room: self.width - (root.detail == "" ? 0px : Theme.between + (root.buttons ? Theme.margin : Theme.margin - Theme.gap));
+        // The title is cut short first, but always gets part of the room.
+        name := ShortText {
+            x: 0;
+            width: root.detail == "" ? texts.room : max(0px, texts.room - about.width);
+            text: root.title;
+            end: root.title-end;
+            color: root.title-color;
+        }
+        about := ShortText {
+            x: name.width + Theme.between;
+            width: min(self.natural, max(texts.room - name.natural, texts.room * 75%));
+            text: root.detail;
+            color: Theme.dim;
+        }
     }
     if root.buttons: Divider { }
-    VerticalLayout {
+    HorizontalLayout {
         horizontal-stretch: 0;
-        alignment: center;
-        HorizontalLayout {
-            // Keeps the height of a line without buttons.
-            min-height: Theme.control;
-            spacing: Theme.gap;
-            @children
-        }
+        spacing: Theme.gap;
+        @children
     }
 }
 
@@ -670,6 +743,8 @@ export component Scroll inherits Rectangle {
         content-width: self.visible-width;
         vertical-scrollbar-policy: always-off;
         horizontal-scrollbar-policy: always-off;
+        property <length> place: self.content-y;
+        changed place => { Tip.hide(); }    // what it belongs to has moved
         @children
     }
     ScrollBar {

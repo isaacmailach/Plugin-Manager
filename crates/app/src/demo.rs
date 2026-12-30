@@ -5,7 +5,7 @@
 //! `duplicates` to have only those.
 
 use crate::app::{Choice, State};
-use pm_core::store::HistoryEntry;
+use pm_core::store::{ExtraFolder, HistoryEntry};
 use pm_core::{Field, FolderIssue, FolderKind, Format, Metadata, PermStatus, Plugin, Source};
 use std::path::PathBuf;
 
@@ -81,6 +81,7 @@ pub fn fill(s: &mut State) {
     }
     if std::env::args().any(|a| a == "--many") {
         add_many(s);
+        s.settings.folders = vec![ExtraFolder { format: Format::Vst3, path: long_folder() }];
     }
     let only = value("--issues");
     let wanted = |kind: &str| only.as_deref().is_none_or(|o| o == kind);
@@ -94,6 +95,13 @@ pub fn fill(s: &mut State) {
             summary: "Everyone can change or replace your plugins without approval from an administrator.".into(),
             fixable: true,
         }];
+        if std::env::args().any(|a| a == "--many") {
+            s.issues.push(FolderIssue {
+                path: long_folder(),
+                summary: "Other accounts on this PC cannot use plugins in this folder.".into(),
+                fixable: true,
+            });
+        }
     } else {
         s.plugins.iter_mut().for_each(|p| p.perm = PermStatus::Ok);
     }
@@ -109,6 +117,10 @@ pub fn fill(s: &mut State) {
     ]
     .map(|(when, label, undone)| HistoryEntry { when, label: label.into(), undo: Vec::new(), undone })
     .into();
+}
+
+fn long_folder() -> PathBuf {
+    r"D:\Studio Drive\Shared Audio Software\Plugins\Effects and Instruments\Third Party Manufacturers\64-bit\VST3".into()
 }
 
 /// About 900 plugins, half of them AAX, with long names, missing details, duplicates and locked files.

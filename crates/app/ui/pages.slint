@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Divider, Rule, Scroll, Heading } from "controls.slint";
+import { ShortText, Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Divider, Rule, Scroll, Heading } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits Scroll {
@@ -92,7 +92,8 @@ export component IssuesPage inherits Page {
             Heading { title: "Plugin folder needs attention"; note: issue.summary; }
             Box {
                 BoxRow {
-                    title: issue.path;
+                    title: issue.parent;
+                    title-end: issue.last;
                     buttons: issue.fixable;
                     if issue.fixable: TextButton { text: "Repair"; clicked => { Api.fix-folder(issue.path); } }
                 }
@@ -136,7 +137,7 @@ component HistoryLine inherits HorizontalLayout {
         padding-left: Theme.between;
         padding-right: root.item.can-undo ? 0px : Theme.margin;     // the button has its own
         spacing: Theme.between;
-        Label {
+        ShortText {
             horizontal-stretch: 1;
             text: root.item.label;
             color: root.item.undone ? Theme.dim : Theme.text;
