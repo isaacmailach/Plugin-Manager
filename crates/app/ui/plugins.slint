@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, BoxRow, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice } from "controls.slint";
 import { Api, PluginRow, ColumnWidths } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
@@ -282,21 +282,27 @@ component Line inherits VerticalLayout {
     }
 }
 
-// Something to look at, with the button that settles it.
-component Problem inherits VerticalLayout {
+// Something to look at, with the button that settles it, and the details on a second row.
+component Problem inherits Box {
     in property <string> title;
     in property <string> text;
     in property <string> action;
+    in property <string> tip;
     in property <color> title-color: Theme.text;
     callback clicked;
-    spacing: Theme.rows;
-    VerticalLayout {
-        Paragraph { text: root.title; color: root.title-color; }
-        Paragraph { text: root.text; }
+    BoxRow {
+        title: root.title;
+        title-color: root.title-color;
+        buttons: true;
+        TextButton { text: root.action; tip: root.tip; clicked => { root.clicked(); } }
     }
-    HorizontalLayout {
-        alignment: start;
-        Group { TextButton { text: root.action; clicked => { root.clicked(); } } }
+    Rule { }
+    VerticalLayout {
+        padding-left: Theme.margin;
+        padding-right: Theme.margin;
+        padding-top: Theme.leading;
+        padding-bottom: Theme.leading;
+        Paragraph { text: root.text; }
     }
 }
 
@@ -309,10 +315,11 @@ component DetailsPanel inherits Panel {
         title-color: Theme.warn;
         text: Api.details.problem;
         action: "Repair";
+        tip: "Without access, a DAW can only load it when run as administrator.";
         clicked => { Api.repair(Api.details.path); }
     }
     if Api.details.copy != "": Problem {
-        title: "Another copy is installed";
+        title: "Duplicate";
         text: Api.details.copy;
         action: "Keep this copy";
         clicked => { Api.keep(Api.details.path); }

@@ -472,16 +472,14 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
     }
     // Only worth mentioning when something is wrong.
     let problem = match &p.perm {
-        PermStatus::Locked(why) => {
-            format!("{why} Without access, a DAW can only load it when run as administrator.")
-        }
+        PermStatus::Locked(why) => why.clone(),
         _ => String::new(),
     };
     let copy = other.map_or(String::new(), |o| {
         let state = if o.enabled { "enabled" } else { "disabled" };
         match text(&o.meta.version) {
-            v if v.is_empty() => format!("Unknown version, {state}"),
-            v => format!("Version {v}, {state}"),
+            v if v.is_empty() => format!("The other copy is {state}. Its version is unknown."),
+            v => format!("The other copy is version {v}, {state}."),
         }
     });
     Details {
