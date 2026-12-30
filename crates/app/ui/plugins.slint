@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, BoxRow, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, BoxRow, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice, Link, Ring, Keyboard } from "controls.slint";
 import { Api, PluginRow, ColumnWidths } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
@@ -149,11 +149,10 @@ component HeaderCell inherits Rectangle {
             reject
         }
     }
-    if focus.has-focus: Rectangle {
-        x: -Theme.margin;
-        width: parent.width + 2 * Theme.margin;
+    if focus.has-focus: Ring {
+        x: -Theme.leading;
+        width: parent.width + 2 * Theme.leading;
         height: Theme.control;
-        border-radius: Theme.radius;
         background: Theme.hover;
     }
     if resizes >= 0: ColumnEdge { column: root.resizes; x: parent.width; }
@@ -173,6 +172,7 @@ component HeaderCell inherits Rectangle {
 
 component Row inherits Rectangle {
     in property <PluginRow> item;
+    in property <bool> marked;      // the keyboard is on it
     callback picked();
     property <bool> ctrl;
     property <bool> shift;
@@ -212,6 +212,7 @@ component Row inherits Rectangle {
                     on: root.item.enabled;
                     waiting: root.item.changed;
                     label: "Enable " + root.item.name;
+                    tab-stop: false;    // Space does it for the selected plugins
                     toggled => { Api.toggle(root.item.path); }
                 }
             }
@@ -234,13 +235,13 @@ component Row inherits Rectangle {
                 Label { horizontal-stretch: 1; text: root.item.status; color: Theme.dim; }
             }
         }
+        if root.marked: Ring { }
     }
 }
 
 component Panel inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
-    in property <string> folder;        // shown by the folder button, if there is one
     width: Theme.details;
     background: Theme.panel;
     VerticalLayout {
@@ -261,15 +262,13 @@ component Panel inherits Rectangle {
                 horizontal-stretch: 0;
                 alignment: start;
                 Group {
-                    if root.folder != "": IconButton {
-                        icon: Icons.folder;
-                        label: "Show in folder";
-                        clicked => { Api.show-in-folder(root.folder); }
-                    }
                     IconButton {
                         icon: Icons.x;
                         label: "Close";
-                        clicked => { Api.close-details(); }
+                        clicked => {
+                            Api.close-details();
+                            Keyboard.to-page();
+                        }
                     }
                 }
             }
@@ -323,7 +322,6 @@ component Problem inherits Box {
 component DetailsPanel inherits Panel {
     title: Api.details.name;
     subtitle: Api.details.subtitle;
-    folder: Api.details.path;
     if Api.details.problem != "" || Api.details.copy != "": VerticalLayout {
         spacing: Theme.rows;
         if Api.details.problem != "": Problem {
@@ -344,6 +342,14 @@ component DetailsPanel inherits Panel {
     VerticalLayout {
         spacing: Theme.between;
         for line in Api.details.lines: Line { label: line.label; value: line.value; }
+        VerticalLayout {
+            Label { text: "File"; color: Theme.dim; }
+            Link {
+                text: Api.details.file;
+                tip: "Show in folder";
+                clicked => { Api.show-in-folder(Api.details.path); }
+            }
+        }
         if Api.details.contains != "": Line { label: "Plugins in this file"; value: Api.details.contains; }
     }
     Paragraph { text: "Use Ctrl or Shift to select several plugins."; }
@@ -399,15 +405,48 @@ export component NoticeLine inherits HorizontalLayout {
     Notice {
         text: Api.message;
         bad: Api.message-bad;
-        dismissed => { Api.message = ""; }
+        dismissed => {
+            Api.message = "";
+            Keyboard.to-page();
+        }
     }
 }
 
 export component PluginsPage inherits Rectangle {
+    init => { list-keys.focus(); }     // before a pop-up that's there from the start
     in-out property <length> available <=> Columns.window;
     in property <length> bottom;        // of the window
     in property <string> notice;
     property <bool> filtered: search.text != "" || status.active || Api.format-index != 0 || vendor.active;
+
+    // The list has the keyboard unless something else on the page was chosen.
+    property <int> back: Keyboard.page;
+    changed back => { if (root.visible) { list-keys.focus(); } }
+    property <bool> here: root.visible;
+    property <bool> to-search;      // the page is opened for that
+    changed here => {
+        if (self.here) {
+            if (root.to-search) { search.focus-input(); } else { list-keys.focus(); }
+            root.to-search = false;
+        }
+    }
+    public function search-focus() {
+        root.to-search = !root.visible;
+        search.focus-input();
+    }
+
+    // Moves the selection by this many rows, and scrolls to where it ends up.
+    function step(rows: int, extend: bool) {
+        list-keys.focus();
+        list-keys.at = Api.step(rows, extend);
+        if (list-keys.at >= 0) {
+            if (list-keys.at * Theme.row + list.content-y < 0px) {
+                list.content-y = -list-keys.at * Theme.row;
+            } else if ((list-keys.at + 1) * Theme.row + list.content-y > list.visible-height) {
+                list.content-y = list.visible-height - (list-keys.at + 1) * Theme.row;
+            }
+        }
+    }
 
     // Sets the first filter, and clears the others and the search.
     public function show-only(choice: int) {
@@ -420,194 +459,230 @@ export component PluginsPage inherits Rectangle {
         list-keys.focus();
     }
 
-    VerticalLayout {
-        Rectangle {
-            vertical-stretch: 1;
-            HorizontalLayout {
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    HorizontalLayout {
-                        padding: Theme.edge;
-                        padding-bottom: Theme.rows;
-                        vertical-stretch: 0;
-                        // The filters go below the search field when they don't fit beside it.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.text == Key.Escape && Api.group.count > 0) {
+                Api.close-details();
+                list-keys.focus();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            Rectangle {
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            padding: Theme.edge;
+                            padding-bottom: Theme.rows;
+                            vertical-stretch: 0;
+                            // The filters go below the search field when they don't fit beside it.
+                            Rectangle {
+                                property <bool> stacked: self.width < filters.width + Theme.between + 160px;
+                                height: stacked ? 2 * Theme.group + Theme.rows : Theme.group;
+                                Group {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width - (parent.stacked ? 0px : filters.width + Theme.between);
+                                    search := SearchField {
+                                        horizontal-stretch: 1;
+                                        placeholder: "Search plugins";
+                                        edited(t) => { Api.filter(t, status.current-index); }
+                                        left(down) => {
+                                            list-keys.focus();
+                                            if (down) { root.step(0, false); }
+                                        }
+                                    }
+                                }
+                                filters := Group {
+                                    x: parent.stacked ? 0px : parent.width - self.width;
+                                    y: parent.height - self.height;
+                                    width: self.preferred-width;
+                                    status := Dropdown {
+                                        name: "Show";
+                                        // Plugins can only be locked on Windows.
+                                        model: Api.permissions-supported
+                                            ? ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates", "Locked"]
+                                            : ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates"];
+                                        counts: Api.status-counts;
+                                        selected => { Api.filter(search.text, self.current-index); }
+                                    }
+                                    Divider { }
+                                    if Api.many-formats: Dropdown {
+                                        name: "Format";
+                                        model: Api.format-options;
+                                        counts: Api.format-counts;
+                                        current-index <=> Api.format-index;
+                                        selected => { Api.filter-format(self.current-index); }
+                                    }
+                                    if Api.many-formats: Divider { }
+                                    vendor := VendorPicker { bottom: root.bottom; }
+                                }
+                            }
+                        }
                         Rectangle {
-                            property <bool> stacked: self.width < filters.width + Theme.between + 160px;
-                            height: stacked ? 2 * Theme.group + Theme.rows : Theme.group;
-                            Group {
-                                x: 0;
+                            height: Theme.row;
+                            Rectangle {
+                                x: Theme.edge;
+                                width: Columns.row;
+                                HorizontalLayout {
+                                    x: 0;
+                                    width: Columns.fixed;
+                                    padding-left: Theme.inset;
+                                    padding-right: Theme.between / 2;
+                                    spacing: Theme.between;
+                                    HeaderCell { width: Columns.toggle; text: "On"; column: 0; }
+                                    HeaderCell { width: Columns.name; text: "Name"; column: 1; }
+                                }
+                                Moving {
+                                    HeaderCell { width: Columns.vendor; text: "Manufacturer"; column: 2; resizes: 1; }
+                                    HeaderCell { width: Columns.category; text: "Category"; column: 3; resizes: 2; }
+                                    if Api.many-formats: HeaderCell { width: Columns.format; text: "Format"; column: 6; }
+                                    HeaderCell { width: Columns.version; text: "Version"; column: 4; }
+                                    HeaderCell { width: Columns.vst; text: "VST"; column: 5; }
+                                    HeaderCell { horizontal-stretch: 1; text: "Status"; column: 7; }
+                                }
+                                ColumnEdge { column: 0; x: Columns.fixed - self.width / 2; }
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.edge;
+                            padding-right: Theme.edge;
+                            vertical-stretch: 0;
+                            Rule { }
+                        }
+                        // One stop for Tab, whatever its length. The arrow keys move in it.
+                        list-keys := FocusScope {
+                            vertical-stretch: 1;
+                            property <int> at;
+                            property <int> page: max(1, floor(list.visible-height / Theme.row) - 1);
+                            focus-on-click: false;
+                            accessible-role: AccessibleRole.list;
+                            accessible-label: "Plugins";
+                            key-pressed(e) => {
+                                if (!e.modifiers.control && !e.modifiers.alt) {
+                                    if (e.text == Key.DownArrow) { root.step(1, e.modifiers.shift); return accept; }
+                                    if (e.text == Key.UpArrow) { root.step(-1, e.modifiers.shift); return accept; }
+                                    if (e.text == Key.PageDown) { root.step(self.page, e.modifiers.shift); return accept; }
+                                    if (e.text == Key.PageUp) { root.step(-self.page, e.modifiers.shift); return accept; }
+                                    if (e.text == Key.Home) { root.step(-1000000, e.modifiers.shift); return accept; }
+                                    if (e.text == Key.End) { root.step(1000000, e.modifiers.shift); return accept; }
+                                    // Sideways, when the columns don't fit.
+                                    if (e.text == Key.RightArrow) { list.content-x = max(-Columns.hidden, list.content-x - Theme.row); return accept; }
+                                    if (e.text == Key.LeftArrow) { list.content-x = min(0px, list.content-x + Theme.row); return accept; }
+                                    if (e.text == " ") {
+                                        if (!e.repeat && !Api.toggle-selected()) { root.step(0, false); }
+                                        return accept;
+                                    }
+                                }
+                                if (e.modifiers.control && (e.text == "a" || e.text == "A")) {
+                                    Api.select-all();
+                                    return accept;
+                                }
+                                reject
+                            }
+                            list := ListView {
                                 y: 0;
-                                width: parent.width - (parent.stacked ? 0px : filters.width + Theme.between);
-                                search := SearchField {
-                                    horizontal-stretch: 1;
-                                    placeholder: "Search plugins";
-                                    edited(t) => { Api.filter(t, status.current-index); }
+                                width: 100%;
+                                // Ends above the scroll bar, so it never crosses a line of text.
+                                height: parent.height - (across.visible ? across.height : 0px);
+                                vertical-scrollbar-policy: always-off;
+                                horizontal-scrollbar-policy: always-off;
+                                content-width: Columns.list + Columns.hidden;
+                                content-x <=> Columns.scrolled;
+                                property <length> hidden: Columns.hidden;
+                                // Follows when the columns get narrower or the list gets wider.
+                                changed hidden => { self.content-x = Columns.offset; }
+                                for entry in Api.plugins: Row {
+                                    x: -list.content-x;
+                                    width: Columns.list;
+                                    item: entry;
+                                    marked: entry.current && list-keys.has-focus && Keyboard.used;
+                                    picked => {
+                                        Keyboard.used = false;
+                                        list-keys.focus();
+                                    }
                                 }
                             }
-                            filters := Group {
-                                x: parent.stacked ? 0px : parent.width - self.width;
+                            ScrollBar {
+                                x: parent.width - self.width;
+                                y: 0;
+                                height: list.height;
+                                page: list.visible-height;
+                                content: list.content-height;
+                                position <=> list.content-y;
+                            }
+                            across := ScrollBar {
+                                horizontal: true;
+                                gap: Theme.inset;
+                                // As wide as the table.
+                                x: Theme.edge - Theme.leading;
                                 y: parent.height - self.height;
-                                width: self.preferred-width;
-                                status := Dropdown {
-                                    name: "Show";
-                                    // Plugins can only be locked on Windows.
-                                    model: Api.permissions-supported
-                                        ? ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates", "Locked"]
-                                        : ["All plugins", "Enabled", "Disabled", "Changed", "Duplicates"];
-                                    counts: Api.status-counts;
-                                    selected => { Api.filter(search.text, self.current-index); }
-                                }
-                                Divider { }
-                                if Api.many-formats: Dropdown {
-                                    name: "Format";
-                                    model: Api.format-options;
-                                    counts: Api.format-counts;
-                                    current-index <=> Api.format-index;
-                                    selected => { Api.filter-format(self.current-index); }
-                                }
-                                if Api.many-formats: Divider { }
-                                vendor := VendorPicker { bottom: root.bottom; }
+                                width: Columns.row + 2 * Theme.leading;
+                                page: list.visible-width;
+                                content: list.content-width;
+                                position <=> list.content-x;
                             }
-                        }
-                    }
-                    Rectangle {
-                        height: Theme.row;
-                        Rectangle {
-                            x: Theme.edge;
-                            width: Columns.row;
-                            HorizontalLayout {
-                                x: 0;
-                                width: Columns.fixed;
-                                padding-left: Theme.inset;
-                                padding-right: Theme.between / 2;
+                            if Api.plugins.length == 0 && Api.busy == "": VerticalLayout {
+                                width: 100%;
+                                height: 100%;
+                                alignment: center;
                                 spacing: Theme.between;
-                                HeaderCell { width: Columns.toggle; text: "On"; column: 0; }
-                                HeaderCell { width: Columns.name; text: "Name"; column: 1; }
+                                Label {
+                                    text: Api.nothing-installed
+                                        ? "No plugins found. If they are in another folder, add it in Settings."
+                                        : "No plugins match. Try another search or filter.";
+                                    color: Theme.dim;
+                                    align: center;
+                                }
+                                if root.filtered && !Api.nothing-installed: HorizontalLayout {
+                                    alignment: center;
+                                    Group { TextButton { text: "Clear filters"; clicked => { root.show-only(0); } } }
+                                }
                             }
-                            Moving {
-                                HeaderCell { width: Columns.vendor; text: "Manufacturer"; column: 2; resizes: 1; }
-                                HeaderCell { width: Columns.category; text: "Category"; column: 3; resizes: 2; }
-                                if Api.many-formats: HeaderCell { width: Columns.format; text: "Format"; column: 6; }
-                                HeaderCell { width: Columns.version; text: "Version"; column: 4; }
-                                HeaderCell { width: Columns.vst; text: "VST"; column: 5; }
-                                HeaderCell { horizontal-stretch: 1; text: "Status"; column: 7; }
-                            }
-                            ColumnEdge { column: 0; x: Columns.fixed - self.width / 2; }
                         }
                     }
+                    if Api.group.count == 1: DetailsPanel { }
+                    if Api.group.count > 1: GroupPanel { }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 0;
+                background: Theme.panel;
+                VerticalLayout {
+                    // Above the count, so the bar grows upward and the top of the list stays where it is.
+                    if root.notice != "": NoticeLine { }
                     HorizontalLayout {
+                        height: Theme.bar;
+                        padding: (Theme.bar - Theme.group) / 2;
                         padding-left: Theme.edge;
                         padding-right: Theme.edge;
-                        vertical-stretch: 0;
-                        Rule { }
-                    }
-                    // Has the keyboard after a plugin is clicked.
-                    list-keys := FocusScope {
-                        vertical-stretch: 1;
-                        key-pressed(e) => {
-                            if (e.modifiers.control && (e.text == "a" || e.text == "A")) {
-                                Api.select-all();
-                                return accept;
-                            }
-                            if (e.text == Key.Escape) {
-                                Api.close-details();
-                                return accept;
-                            }
-                            reject
-                        }
-                        list := ListView {
-                            y: 0;
-                            width: 100%;
-                            // Ends above the scroll bar, so it never crosses a line of text.
-                            height: parent.height - (across.visible ? across.height : 0px);
-                            vertical-scrollbar-policy: always-off;
-                            horizontal-scrollbar-policy: always-off;
-                            content-width: Columns.list + Columns.hidden;
-                            content-x <=> Columns.scrolled;
-                            property <length> hidden: Columns.hidden;
-                            // Follows when the columns get narrower or the list gets wider.
-                            changed hidden => { self.content-x = Columns.offset; }
-                            for entry in Api.plugins: Row {
-                                x: -list.content-x;
-                                width: Columns.list;
-                                item: entry;
-                                picked => { list-keys.focus(); }
+                        spacing: Theme.between;
+                        Group {
+                            HorizontalLayout {
+                                padding-left: Theme.margin;
+                                padding-right: Theme.margin;
+                                Label { text: Api.summary; overflow: clip; color: Theme.dim; }
                             }
                         }
-                        ScrollBar {
-                            x: parent.width - self.width;
-                            y: 0;
-                            height: list.height;
-                            page: list.visible-height;
-                            content: list.content-height;
-                            position <=> list.content-y;
-                        }
-                        across := ScrollBar {
-                            horizontal: true;
-                            gap: Theme.inset;
-                            // As wide as the table.
-                            x: Theme.edge - Theme.leading;
-                            y: parent.height - self.height;
-                            width: Columns.row + 2 * Theme.leading;
-                            page: list.visible-width;
-                            content: list.content-width;
-                            position <=> list.content-x;
-                        }
-                        if Api.plugins.length == 0 && Api.busy == "": VerticalLayout {
-                            width: 100%;
-                            height: 100%;
-                            alignment: center;
-                            spacing: Theme.between;
-                            Label {
-                                text: Api.nothing-installed
-                                    ? "No plugins found. If they are in another folder, add it in Settings."
-                                    : "No plugins match. Try another search or filter.";
-                                color: Theme.dim;
-                                align: center;
+                        Rectangle { horizontal-stretch: 1; }
+                        if Api.pending > 0: Group {
+                            HorizontalLayout {
+                                padding-left: Theme.margin;
+                                padding-right: Theme.margin;
+                                Label { text: Api.pending-text; overflow: clip; }
                             }
-                            if root.filtered && !Api.nothing-installed: HorizontalLayout {
-                                alignment: center;
-                                Group { TextButton { text: "Clear filters"; clicked => { root.show-only(0); } } }
-                            }
+                            Divider { }
+                            TextButton { text: "Discard"; clicked => {
+                                Api.discard();
+                                list-keys.focus();
+                            } }
+                            AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
                         }
-                    }
-                }
-                if Api.group.count == 1: DetailsPanel { }
-                if Api.group.count > 1: GroupPanel { }
-            }
-        }
-        Rectangle {
-            vertical-stretch: 0;
-            background: Theme.panel;
-            VerticalLayout {
-                // Above the count, so the bar grows upward and the top of the list stays where it is.
-                if root.notice != "": NoticeLine { }
-                HorizontalLayout {
-                    height: Theme.bar;
-                    padding: (Theme.bar - Theme.group) / 2;
-                    padding-left: Theme.edge;
-                    padding-right: Theme.edge;
-                    spacing: Theme.between;
-                    Group {
-                        HorizontalLayout {
-                            padding-left: Theme.margin;
-                            padding-right: Theme.margin;
-                            Label { text: Api.summary; overflow: clip; color: Theme.dim; }
-                        }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    if Api.pending > 0: Group {
-                        HorizontalLayout {
-                            padding-left: Theme.margin;
-                            padding-right: Theme.margin;
-                            Label { text: Api.pending-text; overflow: clip; }
-                        }
-                        Divider { }
-                        TextButton { text: "Discard"; clicked => {
-                            Api.discard();
-                            list-keys.focus();
-                        } }
-                        AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
                     }
                 }
             }

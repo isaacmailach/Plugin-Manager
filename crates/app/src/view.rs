@@ -202,7 +202,7 @@ fn vendor_rows(s: &State) -> Vec<VendorRow> {
 }
 
 /// What the panel says when several plugins are selected.
-fn group(s: &State) -> Group {
+pub fn group(s: &State) -> Group {
     const MOST: usize = 100;
     let chosen: Vec<&Plugin> = s.visible().into_iter().filter(|p| s.selection.contains(&p.path)).collect();
     let mut names: Vec<String> = chosen.iter().take(MOST).map(|p| p.name()).collect();
@@ -236,11 +236,35 @@ fn status(s: &State, p: &Plugin) -> String {
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
+fn refresh_panel(api: &Api, s: &State) {
+    api.set_group(group(s));
+    if let Some(p) = s.selection.single().and_then(|p| s.find(p)) {
+        api.set_details(details(p, s.other_copy(p)));
+    }
+}
+
+/// After only the selection changed. Much quicker than `refresh`, so the list keeps up while an
+/// arrow key is held down.
+pub fn refresh_selection(api: &Api, s: &State) {
+    let shown = s.shown_paths();
+    let current = s.selection.current(&shown);
+    let rows = api.get_plugins();
+    for (i, path) in shown.iter().enumerate() {
+        let marks = (s.selection.contains(path), current == Some(i));
+        if let Some(row) = rows.row_data(i).filter(|r| (r.selected, r.current) != marks) {
+            rows.set_row_data(i, PluginRow { selected: marks.0, current: marks.1, ..row });
+        }
+    }
+    refresh_panel(api, s);
+}
+
 pub fn refresh(api: &Api, s: &State) {
+    let current = s.selection.current(&s.shown_paths());
     let rows = s
         .visible()
         .into_iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(i, p)| {
             let changed = s.pending.contains(&p.path);
             PluginRow {
                 path: p.path.to_string_lossy().as_ref().into(),
@@ -256,6 +280,7 @@ pub fn refresh(api: &Api, s: &State) {
                 locked: p.perm.needs_repair(),
                 status: status(s, p).into(),
                 selected: s.selection.contains(&p.path),
+                current: current == Some(i),
             }
         })
         .collect::<Vec<_>>();
@@ -287,10 +312,7 @@ pub fn refresh(api: &Api, s: &State) {
     api.set_pending(s.pending.len() as i32);
     api.set_pending_text(parts.join(", ").replace(", Disable", ", disable").into());
 
-    api.set_group(group(s));
-    if let Some(p) = s.selection.single().and_then(|p| s.find(p)) {
-        api.set_details(details(p, s.other_copy(p)));
-    }
+    refresh_panel(api, s);
     if let Some(m) = update_model(api.get_vendors(), vendor_rows(s)) {
         api.set_vendors(m);
     }
@@ -463,7 +485,6 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
         line("Manufacturer", text(&m.vendor)),
         line("Category", category(p)),
         line("Plugin version", text(&m.version)),
-        line("File", breakable(&p.path.display().to_string())),
     ];
     if p.format == Format::Vst3 {
         lines.insert(3, line("VST version", text(&m.sdk_version)));
@@ -488,6 +509,7 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
         name: p.name().into(),
         subtitle: format!("{}, {}", p.format.label(), if p.enabled { "enabled" } else { "disabled" }).into(),
         lines: model(lines),
+        file: breakable(&p.path.display().to_string()).into(),
         contains: m.contains.join(", ").into(),
         problem: problem.into(),
         copy: copy.into(),

@@ -220,7 +220,7 @@ impl State {
         self.plugins.iter().map(|p| &p.path).filter(|p| self.selection.contains(p)).cloned().collect()
     }
 
-    fn shown_paths(&self) -> Vec<PathBuf> {
+    pub fn shown_paths(&self) -> Vec<PathBuf> {
         self.visible().iter().map(|p| p.path.clone()).collect()
     }
 
@@ -857,7 +857,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let shown = s.shown_paths();
             s.selection.click(Path::new(path.as_str()), ctrl, shift, &shown);
         }
-        c.refresh();
+        c.api(|api| view::refresh_selection(&api, &c.state.borrow()));
     });
 
     let c = ctx.clone();
@@ -868,6 +868,32 @@ pub fn run() -> Result<(), slint::PlatformError> {
             s.selection.replace(shown);
         }
         c.refresh();
+    });
+
+    let c = ctx.clone();
+    api.on_step(move |rows, extend| {
+        let row = {
+            let mut s = c.state.borrow_mut();
+            let shown = s.shown_paths();
+            s.selection.step(rows as isize, extend, &shown)
+        };
+        c.api(|api| view::refresh_selection(&api, &c.state.borrow()));
+        row.map_or(-1, |r| r as i32)
+    });
+
+    let c = ctx.clone();
+    api.on_toggle_selected(move || {
+        {
+            let mut s = c.state.borrow_mut();
+            // One plugin can stay selected while a search hides it.
+            if !s.shown_paths().iter().any(|p| s.selection.contains(p)) {
+                return false;
+            }
+            let (paths, enable) = (s.selected_paths(), view::group(&s).can_enable);
+            s.plan(&paths, enable);
+        }
+        c.refresh();
+        true
     });
 
     let c = ctx.clone();
