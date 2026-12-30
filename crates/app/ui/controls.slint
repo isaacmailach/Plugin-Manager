@@ -637,7 +637,19 @@ export component Dialog inherits Fade {
     in property <string> title;
     in property <bool> closable: true;
     in property <color> shade: Theme.shade;
-    in property <length> fixed-height;      // otherwise it fits the content
+    // It opens in the middle and fits its content. After that its top edge stays, so what's
+    // under the mouse doesn't move when something is added or removed below it.
+    property <bool> placed;
+    property <length> top;
+    changed height => { root.placed = false; }
+    Timer {
+        running: !root.placed;
+        interval: Theme.quick;
+        triggered => {
+            root.top = popup.y;
+            root.placed = true;
+        }
+    }
     callback closed;
     background: shade;
     // Takes the keyboard back when the button that had it is gone.
@@ -655,9 +667,10 @@ export component Dialog inherits Fade {
             reject
         }
         TouchArea { clicked => { if (root.closable) { root.closed(); } } }
-        Popup {
+        popup := Popup {
+            y: root.placed ? root.top : round((root.height - self.height) / 2px) * 1px;
             width: min(640px, root.width - 2 * Theme.edge);
-            height: min(root.fixed-height > 0 ? root.fixed-height : content.preferred-height, root.height - 2 * Theme.edge);
+            height: min(content.preferred-height, root.height - Theme.edge - (root.placed ? root.top : Theme.edge));
             accessible-role: groupbox;
             accessible-label: root.title;
             TouchArea { }

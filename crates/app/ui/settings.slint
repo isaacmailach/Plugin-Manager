@@ -25,20 +25,21 @@ component SwitchRow inherits HorizontalLayout {
 
 export component Settings inherits Dialog {
     title: "Settings";
-    // The same height whatever is switched on, so the switches stay where they are.
-    fixed-height: 640px;
     // Only what was done here. An older message stays in the window.
     property <string> notice: Api.message-new ? Api.message : "";
     area := Rectangle {
         vertical-stretch: 1;
+        // How far what scrolls goes on below this.
+        property <length> below: root.notice == "" ? Theme.dialog-margin - 1px : Theme.between;
+        preferred-height: all.preferred-height - self.below;
         Scroll {
             x: 0;
             y: 0;
             // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.
             width: parent.width + Theme.dialog-margin - 1px;
             gap: Theme.dialog-margin - 1px;
-            height: parent.height + (root.notice == "" ? Theme.dialog-margin - 1px : Theme.between);
-            VerticalLayout {
+            height: parent.height + area.below;
+            all := VerticalLayout {
                 x: 0;
                 width: area.width;
                 alignment: start;
