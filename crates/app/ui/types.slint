@@ -19,6 +19,7 @@ export struct ColumnWidths {
     vendor: length,
     category: length,
     spare: length,      // left empty at the end, after columns were made narrower
+    scroll: length,     // how far the list may scroll sideways before columns become narrower to prevent it
 }
 
 export struct VendorRow {
@@ -114,7 +115,7 @@ export global Api {
     in property <string> vendor-label;
     in property <int> pending;
     in property <string> pending-text;
-    out property <ColumnWidths> default-columns: { name: 140px, vendor: 150px, category: 120px, spare: 0px };
+    out property <ColumnWidths> default-columns: { name: 140px, vendor: 150px, category: 120px, spare: 0px, scroll: 0px };
     in-out property <ColumnWidths> columns: default-columns;
     in property <int> sort-column: 1;
     in property <bool> sort-down;

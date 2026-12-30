@@ -992,6 +992,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             vendor: w.manufacturer,
             category: w.category,
             spare: w.spare,
+            scroll: w.scroll,
         });
     }
     let c = ctx.clone();
@@ -1004,6 +1005,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 manufacturer: w.vendor,
                 category: w.category,
                 spare: w.spare,
+                scroll: w.scroll,
             });
             s.store.save_settings(&s.settings)
         };

@@ -36,6 +36,9 @@ pub struct ColumnWidths {
     pub category: f32,
     /// Left empty after the last column.
     pub spare: f32,
+    /// How far the list may scroll sideways before columns become narrower to prevent it.
+    #[serde(default)]
+    pub scroll: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,7 +140,7 @@ mod tests {
         assert!(store.settings().folders.is_empty());
         assert!(dir.path().join("settings.damaged.json").exists());
         let folder = ExtraFolder { format: Format::Clap, path: "/x".into() };
-        let columns = Some(ColumnWidths { name: 140.0, manufacturer: 212.5, category: 90.0, spare: 0.0 });
+        let columns = Some(ColumnWidths { name: 140.0, manufacturer: 212.5, category: 90.0, spare: 0.0, scroll: 40.0 });
         let s = Settings { folders: vec![folder], columns, ..Default::default() };
         store.save_settings(&s).unwrap();
         assert_eq!(store.settings().columns, columns);

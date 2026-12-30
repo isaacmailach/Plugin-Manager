@@ -6,12 +6,16 @@ import { Api, PluginRow, ColumnWidths } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
 // Shared by the header and the rows, so they always line up.
-// The switch and the name stay in place, and the other columns scroll sideways when they don't fit.
+// The switch and the name stay in place. When the other columns don't fit, the manufacturer and
+// category become narrower, and after that they scroll sideways.
 global Columns {
     out property <length> toggle: 40px;         // room for "On" and the arrow
     out property <length> name-least: 140px;
     out property <length> resizable-least: 80px;
     out property <length> resizable-most: 600px;
+    // How narrow they become by themselves.
+    property <length> vendor-least: min(vendor-chosen, 104px);
+    property <length> category-least: min(category-chosen, 88px);
     out property <length> format: 68px;
     out property <length> version: 76px;
     out property <length> vst: 52px;
@@ -22,16 +26,23 @@ global Columns {
     out property <length> list: window - (Api.group.count > 0 ? Theme.details : 0px);
     out property <length> row: list - 2 * Theme.edge;
 
-    out property <length> vendor: clamp(Api.columns.vendor, resizable-least, resizable-most);
-    out property <length> category: clamp(Api.columns.category, resizable-least, resizable-most);
+    property <length> vendor-chosen: clamp(Api.columns.vendor, resizable-least, resizable-most);
+    property <length> category-chosen: clamp(Api.columns.category, resizable-least, resizable-most);
+    property <length> narrower: clamp(too-wide - Api.columns.scroll, 0px, vendor-chosen - vendor-least + category-chosen - category-least);
+    property <float> part: narrower == 0px ? 0 : narrower / (vendor-chosen - vendor-least + category-chosen - category-least);
+    out property <length> vendor: vendor-chosen - part * (vendor-chosen - vendor-least);
+    out property <length> category: category-chosen - part * (category-chosen - category-least);
     // The columns after the name, and the space around them.
-    property <length> others: Theme.between / 2 + vendor + category + version + vst + status-least + Theme.inset
+    property <length> same: Theme.between / 2 + version + vst + status-least + Theme.inset
         + 4 * Theme.between + (Api.many-formats ? format + Theme.between : 0px);
+    property <length> others: same + vendor + category;
     property <length> before-name: Theme.inset + toggle + 1.5 * Theme.between;
     property <length> space: row - before-name - others;    // left for the name if nothing scrolls
     // The name fills the list, but never takes so much that the other columns can't be read.
-    out property <length> name: max(space - Api.columns.spare,
-        clamp(Api.columns.name, name-least, max(name-least, row - before-name - 200px)));
+    property <length> name-chosen: clamp(Api.columns.name, name-least, max(name-least, row - before-name - 200px));
+    out property <length> name: max(space - Api.columns.spare, name-chosen);
+    // By how much the columns don't fit at the widths that were chosen.
+    property <length> too-wide: before-name + name-chosen + same + vendor-chosen + category-chosen - row;
 
     out property <length> fixed: before-name + name;        // the part that stays in place
     out property <length> moving: max(others, row - fixed);
@@ -44,23 +55,26 @@ global Columns {
     property <length> name-before;
     public function start-resizing() {
         before = Api.columns;
+        // From what is seen, which can be narrower than what was chosen.
+        before.vendor = vendor;
+        before.category = category;
         name-before = name;
     }
     // Moves the right edge of the name, manufacturer or category. The columns after it move along.
     public function resize(column: int, by: length) {
+        // Nothing becomes narrower by itself meanwhile, so the edge stays at the mouse.
+        Api.columns.scroll = 100000px;
+        Api.columns.vendor = column == 1 ? clamp(before.vendor + by, resizable-least, resizable-most) : before.vendor;
+        Api.columns.category = column == 2 ? clamp(before.category + by, resizable-least, resizable-most) : before.category;
         if (column == 0) {
             Api.columns.name = max(name-least, name-before + by);
             Api.columns.spare = max(0px, space - Api.columns.name);
-            return;
-        }
-        if (column == 1) {
-            Api.columns.vendor = clamp(before.vendor + by, resizable-least, resizable-most);
         } else {
-            Api.columns.category = clamp(before.category + by, resizable-least, resizable-most);
+            // Keeps the name as it is, or it would fill the space and move the edge away from the mouse.
+            Api.columns.spare = max(0px, space - name-before);
+            Api.columns.name = space < name-before ? name-before : before.name;
         }
-        // Keeps the name as it is, or it would fill the space and move the edge away from the mouse.
-        Api.columns.spare = max(0px, space - name-before);
-        Api.columns.name = space < name-before ? name-before : before.name;
+        Api.columns.scroll = max(0px, too-wide);
     }
 }
 
