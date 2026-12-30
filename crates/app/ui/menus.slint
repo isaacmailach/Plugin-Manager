@@ -178,7 +178,9 @@ export component VendorPicker inherits MenuButton {
                             }
                         }
                         ScrollBar {
-                            x: parent.width - self.width;
+                            // Between the rows and the menu's outline.
+                            gap: Theme.inset + Theme.gap;
+                            x: parent.width - Theme.inset;
                             y: 0;
                             height: 100%;
                             page: list.visible-height;

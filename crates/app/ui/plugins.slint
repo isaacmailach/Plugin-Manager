@@ -523,6 +523,7 @@ export component PluginsPage inherits Rectangle {
                         }
                         across := ScrollBar {
                             horizontal: true;
+                            gap: Theme.inset;
                             // As wide as the table.
                             x: Theme.edge - Theme.leading;
                             y: parent.height - self.height;
@@ -563,15 +564,17 @@ export component PluginsPage inherits Rectangle {
                 HorizontalLayout {
                     height: Theme.bar;
                     padding: (Theme.bar - Theme.group) / 2;
-                    // In line with the text in the list.
-                    padding-left: Theme.edge + Theme.inset;
+                    padding-left: Theme.edge;
                     padding-right: Theme.edge;
                     spacing: Theme.between;
-                    Label {
-                        horizontal-stretch: 1;
-                        text: Api.summary;
-                        color: Theme.dim;
+                    Group {
+                        HorizontalLayout {
+                            padding-left: Theme.margin;
+                            padding-right: Theme.margin;
+                            Label { text: Api.summary; overflow: clip; color: Theme.dim; }
+                        }
                     }
+                    Rectangle { horizontal-stretch: 1; }
                     if Api.pending > 0: Group {
                         HorizontalLayout {
                             padding-left: Theme.margin;
