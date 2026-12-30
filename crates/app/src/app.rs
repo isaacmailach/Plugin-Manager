@@ -857,7 +857,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let shown = s.shown_paths();
             s.selection.click(Path::new(path.as_str()), ctrl, shift, &shown);
         }
-        c.refresh();
+        c.api(|api| view::refresh_selection(&api, &c.state.borrow()));
     });
 
     let c = ctx.clone();
@@ -877,7 +877,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let shown = s.shown_paths();
             s.selection.step(rows as isize, extend, &shown)
         };
-        c.refresh();
+        c.api(|api| view::refresh_selection(&api, &c.state.borrow()));
         row.map_or(-1, |r| r as i32)
     });
 

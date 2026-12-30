@@ -236,6 +236,28 @@ fn status(s: &State, p: &Plugin) -> String {
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
+fn refresh_panel(api: &Api, s: &State) {
+    api.set_group(group(s));
+    if let Some(p) = s.selection.single().and_then(|p| s.find(p)) {
+        api.set_details(details(p, s.other_copy(p)));
+    }
+}
+
+/// After only the selection changed. Much quicker than `refresh`, so the list keeps up while an
+/// arrow key is held down.
+pub fn refresh_selection(api: &Api, s: &State) {
+    let shown = s.shown_paths();
+    let current = s.selection.current(&shown);
+    let rows = api.get_plugins();
+    for (i, path) in shown.iter().enumerate() {
+        let marks = (s.selection.contains(path), current == Some(i));
+        if let Some(row) = rows.row_data(i).filter(|r| (r.selected, r.current) != marks) {
+            rows.set_row_data(i, PluginRow { selected: marks.0, current: marks.1, ..row });
+        }
+    }
+    refresh_panel(api, s);
+}
+
 pub fn refresh(api: &Api, s: &State) {
     let current = s.selection.current(&s.shown_paths());
     let rows = s
@@ -290,10 +312,7 @@ pub fn refresh(api: &Api, s: &State) {
     api.set_pending(s.pending.len() as i32);
     api.set_pending_text(parts.join(", ").replace(", Disable", ", disable").into());
 
-    api.set_group(group(s));
-    if let Some(p) = s.selection.single().and_then(|p| s.find(p)) {
-        api.set_details(details(p, s.other_copy(p)));
-    }
+    refresh_panel(api, s);
     if let Some(m) = update_model(api.get_vendors(), vendor_rows(s)) {
         api.set_vendors(m);
     }
