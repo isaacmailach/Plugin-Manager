@@ -419,21 +419,22 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
         .iter()
         .map(|f| {
             let found = s.plugins.iter().filter(|p| p.root == f.path && p.format == format).count();
-            let kind = match f.kind {
-                FolderKind::Shared => "All accounts",
-                FolderKind::PerUser => "Your account",
-                FolderKind::Custom => "Added by you",
-            };
             let state = if f.path.is_dir() || found > 0 {
                 count(found, "plugin", "plugins")
             } else {
                 "folder missing".into()
             };
+            let note = match f.kind {
+                FolderKind::Shared => format!("All accounts, {state}"),
+                FolderKind::PerUser => format!("Your account, {state}"),
+                // Its Remove button already says that it was added.
+                FolderKind::Custom => state.replacen("folder", "Folder", 1),
+            };
             FolderRow {
                 path: f.path.to_string_lossy().as_ref().into(),
                 parent: split_path(&f.path).0,
                 last: split_path(&f.path).1,
-                note: format!("{kind}, {state}").into(),
+                note: note.into(),
                 removable: f.kind == FolderKind::Custom,
             }
         })
