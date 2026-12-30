@@ -59,6 +59,15 @@ export component Icon inherits VerticalLayout {
     }
 }
 
+// Fades in when it appears. It goes away at once.
+export component Fade inherits Rectangle {
+    in property <bool> at-once;     // no fade
+    property <float> shown: 0;
+    animate shown { duration: Theme.quick; easing: ease-out; }
+    opacity: at-once ? 1 : shown;
+    init => { root.shown = 1; }
+}
+
 // What all buttons share: the highlight, the keyboard and the accessibility details.
 component Press inherits Rectangle {
     in property <string> label;
@@ -136,7 +145,7 @@ export component IconButton inherits Press {
         Icon { glyph: root.icon; color: root.lit ? Theme.text : Theme.dim; }
     }
     Tooltip {
-        Rectangle {
+        Fade {
             background: Theme.panel;
             border-radius: Theme.radius;
             border-width: 1px;
@@ -224,15 +233,6 @@ export component MenuRow inherits Rectangle {
         Label { horizontal-stretch: 1; text: root.text; }
         if root.note != "": Label { text: root.note; overflow: clip; color: Theme.dim; }
     }
-}
-
-// Fades in when it appears. It goes away at once.
-export component Fade inherits Rectangle {
-    in property <bool> at-once;     // no fade
-    property <float> shown: 0;
-    animate shown { duration: Theme.quick; easing: ease-out; }
-    opacity: at-once ? 1 : shown;
-    init => { root.shown = 1; }
 }
 
 // The surface of dialogs and menus.
