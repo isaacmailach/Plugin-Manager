@@ -6,7 +6,7 @@ import { Api } from "types.slint";
 component SwitchRow inherits HorizontalLayout {
     in property <bool> on;
     in property <string> title;
-    in property <string> detail;
+    in property <bool> buttons;
     in property <string> label: title;
     callback toggled();
     padding-left: Theme.margin;
@@ -15,9 +15,9 @@ component SwitchRow inherits HorizontalLayout {
         Toggle { on: root.on; label: root.label; toggled => { root.toggled(); } }
     }
     BoxRow {
-        padding-left: Theme.margin;
+        padding-left: Theme.between;
         title: root.title;
-        detail: root.detail;
+        buttons: root.buttons;
         @children
     }
 }
@@ -26,17 +26,6 @@ export component Settings inherits Dialog {
     title: "Settings";
     // The same height whatever is switched on, so the switches stay where they are.
     fixed-height: 640px;
-    // The window's own message is hidden behind this.
-    if Api.message != "": Notice {
-        // In line with the close button above.
-        padding-right: Theme.frame;
-        text: Api.message;
-        bad: Api.message-bad;
-        dismissed => {
-            Api.message = "";
-            root.refocus();
-        }
-    }
     area := Rectangle {
         vertical-stretch: 1;
         Scroll {
@@ -44,7 +33,8 @@ export component Settings inherits Dialog {
             y: 0;
             // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.
             width: parent.width + Theme.dialog-margin - 1px;
-            height: parent.height + Theme.dialog-margin - 1px;
+            gap: Theme.dialog-margin - 1px;
+            height: parent.height + (Api.message == "" ? Theme.dialog-margin - 1px : Theme.between);
             VerticalLayout {
                 x: 0;
                 width: area.width;
@@ -61,7 +51,7 @@ export component Settings inherits Dialog {
                         SwitchRow {
                             on: format.on;
                             title: format.name;
-                            detail: format.about + ".";
+                            buttons: format.on;
                             label: "Scan " + format.name;
                             toggled => { Api.set-format(format.id, !format.on); }
                             if format.on: TextButton { text: "Add folder"; clicked => { Api.add-folder(format.id); } }
@@ -77,6 +67,7 @@ export component Settings inherits Dialog {
                                     BoxRow {
                                         title: item.path;
                                         detail: item.note;
+                                        buttons: item.removable;
                                         if item.removable: TextButton {
                                             text: "Remove";
                                             clicked => {
@@ -92,12 +83,14 @@ export component Settings inherits Dialog {
                 }
                 if Api.permissions-supported: VerticalLayout {
                     spacing: Theme.rows;
-                    Heading { title: "32-bit plugins"; }
+                    Heading {
+                        title: "32-bit plugins";
+                        note: "Also scans the folders for 32-bit plugins. Most current DAWs cannot use them.";
+                    }
                     Box {
                         SwitchRow {
                             on: Api.include-32bit;
                             title: "Include 32-bit plugins";
-                            detail: "Also scans the folders for 32-bit plugins. Most current DAWs cannot use them.";
                             toggled => { Api.set-include-32bit(!Api.include-32bit); }
                         }
                     }
@@ -110,6 +103,18 @@ export component Settings inherits Dialog {
                     Label { text: "Version " + Api.version; color: Theme.dim; }
                 }
             }
+        }
+    }
+    // Below the settings, so they stay where they are. The window's own notice is hidden behind this.
+    if Api.message != "": Rule { }
+    if Api.message != "": Notice {
+        // In line with the close button above.
+        padding-right: Theme.frame;
+        text: Api.message;
+        bad: Api.message-bad;
+        dismissed => {
+            Api.message = "";
+            root.refocus();
         }
     }
 }

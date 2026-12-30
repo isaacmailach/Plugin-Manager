@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice } from "controls.slint";
 import { Api, PluginRow, ColumnWidths } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
@@ -15,7 +15,7 @@ global Columns {
     out property <length> format: 68px;
     out property <length> version: 76px;
     out property <length> vst: 52px;
-    out property <length> status-least: 112px;
+    out property <length> status-least: 128px; // fits "Locked, duplicate"
 
     // Measured from the window, because measuring the list itself would be circular.
     in-out property <length> window;
@@ -213,7 +213,12 @@ component Row inherits Rectangle {
             if Api.many-formats: Label { width: Columns.format; text: root.item.format; color: Theme.dim; }
             Label { width: Columns.version; text: root.item.version; color: Theme.dim; }
             Label { width: Columns.vst; text: root.item.vst; color: Theme.dim; }
-            Label { horizontal-stretch: 1; text: root.item.status; color: root.item.problem ? Theme.warn : Theme.dim; }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                // Only what needs fixing is in the color for problems.
+                if root.item.locked: Label { text: "Locked"; overflow: clip; color: Theme.warn; }
+                Label { horizontal-stretch: 1; text: root.item.status; color: Theme.dim; }
+            }
         }
     }
 }
@@ -277,23 +282,21 @@ component Line inherits VerticalLayout {
     }
 }
 
-// Something to fix, with the button that fixes it.
-component Problem inherits Box {
+// Something to look at, with the button that settles it.
+component Problem inherits VerticalLayout {
     in property <string> title;
     in property <string> text;
     in property <string> action;
+    in property <color> title-color: Theme.text;
     callback clicked;
+    spacing: Theme.rows;
     VerticalLayout {
-        padding: Theme.margin;
-        padding-top: Theme.leading;
-        padding-bottom: Theme.leading;
-        Paragraph { text: root.title; color: Theme.warn; }
+        Paragraph { text: root.title; color: root.title-color; }
         Paragraph { text: root.text; }
     }
-    Rule { }
     HorizontalLayout {
         alignment: start;
-        TextButton { text: root.action; clicked => { root.clicked(); } }
+        Group { TextButton { text: root.action; clicked => { root.clicked(); } } }
     }
 }
 
@@ -303,6 +306,7 @@ component DetailsPanel inherits Panel {
     folder: Api.details.path;
     if Api.details.problem != "": Problem {
         title: "Locked";
+        title-color: Theme.warn;
         text: Api.details.problem;
         action: "Repair";
         clicked => { Api.repair(Api.details.path); }
@@ -363,9 +367,34 @@ component GroupPanel inherits Panel {
     Paragraph { text: Api.group.names; color: Theme.text; }
 }
 
+// What just happened, on its own line at the bottom of the window.
+export component NoticeLine inherits HorizontalLayout {
+    padding-left: Theme.edge + Theme.inset;
+    padding-right: Theme.edge + Theme.frame;
+    padding-top: Theme.between;
+    Notice {
+        text: Api.message;
+        bad: Api.message-bad;
+        dismissed => { Api.message = ""; }
+    }
+}
+
 export component PluginsPage inherits Rectangle {
     in-out property <length> available <=> Columns.window;
     in property <length> bottom;        // of the window
+    in property <string> notice;
+    property <bool> filtered: search.text != "" || status.active || Api.format-index != 0 || vendor.active;
+
+    // Sets the first filter, and clears the others and the search.
+    public function show-only(choice: int) {
+        search.text = "";
+        status.current-index = choice;
+        Api.format-index = 0;
+        Api.filter("", choice);
+        Api.filter-format(0);
+        Api.pick-vendor(0, "");
+        list-keys.focus();
+    }
 
     VerticalLayout {
         Rectangle {
@@ -413,7 +442,7 @@ export component PluginsPage inherits Rectangle {
                                     selected => { Api.filter-format(self.current-index); }
                                 }
                                 if Api.many-formats: Divider { }
-                                VendorPicker { bottom: root.bottom; }
+                                vendor := VendorPicker { bottom: root.bottom; }
                             }
                         }
                     }
@@ -491,6 +520,7 @@ export component PluginsPage inherits Rectangle {
                         }
                         across := ScrollBar {
                             horizontal: true;
+                            gap: Theme.inset;
                             // As wide as the table.
                             x: Theme.edge - Theme.leading;
                             y: parent.height - self.height;
@@ -499,14 +529,22 @@ export component PluginsPage inherits Rectangle {
                             content: list.content-width;
                             position <=> list.content-x;
                         }
-                        if Api.plugins.length == 0 && Api.busy == "": Label {
+                        if Api.plugins.length == 0 && Api.busy == "": VerticalLayout {
                             width: 100%;
                             height: 100%;
-                            text: Api.nothing-installed
-                                ? "No plugins found. If they are in another folder, add it in Settings."
-                                : "No plugins match. Try another search or filter.";
-                            color: Theme.dim;
-                            align: center;
+                            alignment: center;
+                            spacing: Theme.between;
+                            Label {
+                                text: Api.nothing-installed
+                                    ? "No plugins found. If they are in another folder, add it in Settings."
+                                    : "No plugins match. Try another search or filter.";
+                                color: Theme.dim;
+                                align: center;
+                            }
+                            if root.filtered && !Api.nothing-installed: HorizontalLayout {
+                                alignment: center;
+                                Group { TextButton { text: "Clear filters"; clicked => { root.show-only(0); } } }
+                            }
                         }
                     }
                 }
@@ -515,31 +553,38 @@ export component PluginsPage inherits Rectangle {
             }
         }
         Rectangle {
-            height: Theme.bar;
+            vertical-stretch: 0;
             background: Theme.panel;
-            HorizontalLayout {
-                padding: (Theme.bar - Theme.group) / 2;
-                // In line with the text in the list.
-                padding-left: Theme.edge + Theme.inset;
-                padding-right: Theme.edge;
-                spacing: Theme.between;
-                Label {
-                    horizontal-stretch: 1;
-                    text: Api.summary;
-                    color: Theme.dim;
-                }
-                if Api.pending > 0: Group {
-                    HorizontalLayout {
-                        padding-left: Theme.margin;
-                        padding-right: Theme.margin;
-                        Label { text: Api.pending-text; overflow: clip; }
+            VerticalLayout {
+                // Above the count, so the bar grows upward and the top of the list stays where it is.
+                if root.notice != "": NoticeLine { }
+                HorizontalLayout {
+                    height: Theme.bar;
+                    padding: (Theme.bar - Theme.group) / 2;
+                    padding-left: Theme.edge;
+                    padding-right: Theme.edge;
+                    spacing: Theme.between;
+                    Group {
+                        HorizontalLayout {
+                            padding-left: Theme.margin;
+                            padding-right: Theme.margin;
+                            Label { text: Api.summary; overflow: clip; color: Theme.dim; }
+                        }
                     }
-                    Divider { }
-                    TextButton { text: "Discard"; clicked => {
-                        Api.discard();
-                        list-keys.focus();
-                    } }
-                    AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    if Api.pending > 0: Group {
+                        HorizontalLayout {
+                            padding-left: Theme.margin;
+                            padding-right: Theme.margin;
+                            Label { text: Api.pending-text; overflow: clip; }
+                        }
+                        Divider { }
+                        TextButton { text: "Discard"; clicked => {
+                            Api.discard();
+                            list-keys.focus();
+                        } }
+                        AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
+                    }
                 }
             }
         }

@@ -1,6 +1,8 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
 //! `cargo run -- --demo` (add a page number, 0 to 2, to open that page, 3 for Settings, or 4 for
-//! the first-start screen). Add `--many` for a big library with long names and missing details.
+//! the first-start screen). Add `--many` for a big library with long names and missing details,
+//! `--notice` with a text to show it as a notice, and `--issues` with `none`, `locked` or
+//! `duplicates` to have only those.
 
 use crate::app::{Choice, State};
 use pm_core::store::HistoryEntry;
@@ -13,6 +15,14 @@ pub fn requested() -> Option<i32> {
     Some(args.get(at + 1).and_then(|p| p.parse().ok()).unwrap_or(0))
 }
 
+pub fn notice() -> Option<String> {
+    value("--notice")
+}
+
+fn value(flag: &str) -> Option<String> {
+    std::env::args().skip_while(|a| a != flag).nth(1)
+}
+
 pub fn fill(s: &mut State) {
     s.permissions_supported = true;
     s.available = vec![Format::Vst3, Format::Clap, Format::Aax, Format::Lv2];
@@ -23,6 +33,7 @@ pub fn fill(s: &mut State) {
     }
     let root = PathBuf::from(r"C:\Program Files\Common Files\VST3");
     let locked = || PermStatus::Locked("Only SYSTEM, Administrators and sam can use it.".into());
+    let unreadable = || PermStatus::Locked("This account is not allowed to open it, so some details are missing.".into());
     let rows = [
         ("Amber Tape", "Northlight Audio", "Fx|Distortion", "2.1.0", "3.7.9", PermStatus::Ok, true),
         ("Basin Reverb", "Northlight Audio", "Fx|Reverb", "1.8.3", "3.7.9", PermStatus::Ok, true),
@@ -31,7 +42,7 @@ pub fn fill(s: &mut State) {
         ("Glasswing EQ", "Tessellate", "Fx|EQ", "3.10.2", "3.7.4", PermStatus::Ok, true),
         ("Halftone Delay", "Tessellate", "Fx|Delay", "2.0.1", "", PermStatus::Custom, true),
         ("Ironwood Drums", "Ferrous", "Instrument|Drum", "5.3.0", "3.7.8", PermStatus::Ok, false),
-        ("lantern_vocal_tune", "Lantern Sound, Inc.", "", "1.0.4", "", locked(), true),
+        ("lantern_vocal_tune", "Lantern Sound, Inc.", "", "1.0.4", "", unreadable(), true),
         ("Moraine", "Northlight Audio", "Fx|Modulation", "1.1.0", "3.7.9", PermStatus::Ok, true),
         ("Old Mill Limiter", "", "", "", "", PermStatus::Ok, false),
         ("Paperclip", "Tessellate", "Fx|Tools", "0.9.7", "3.8.0", PermStatus::Ok, true),
@@ -71,12 +82,22 @@ pub fn fill(s: &mut State) {
     if std::env::args().any(|a| a == "--many") {
         add_many(s);
     }
+    let only = value("--issues");
+    let wanted = |kind: &str| only.as_deref().is_none_or(|o| o == kind);
+    if !wanted("duplicates") {
+        let copies = pm_core::scan::copies(&s.plugins);
+        s.plugins.retain(|p| p.enabled || !copies.contains_key(&p.path));
+    }
+    if wanted("locked") {
+        s.issues = vec![FolderIssue {
+            path: root.clone(),
+            summary: "Everyone can change or replace your plugins without approval from an administrator.".into(),
+            fixable: true,
+        }];
+    } else {
+        s.plugins.iter_mut().for_each(|p| p.perm = PermStatus::Ok);
+    }
     s.copies = pm_core::scan::copies(&s.plugins);
-    s.issues = vec![FolderIssue {
-        path: root.clone(),
-        summary: "Everyone can change or replace your plugins without approval from an administrator.".into(),
-        fixable: true,
-    }];
     s.pending = [root.join("Moraine.vst3"), root.join("Ironwood Drums.vst3")].into();
     s.selection.replace([root.join("Ferrous Comp 76.vst3")]);
     s.history = [
@@ -104,13 +125,16 @@ fn add_many(s: &mut State) {
         if i % 3 == 0 {
             p.meta.vendor = Field::new(makers[i / 3 % makers.len()], Source::FileDetails);
         }
+        if i % 11 == 0 {
+            p.meta.vendor = Field::new(&format!("Studio {}", i / 11 % 25 + 1), Source::FileDetails);
+        }
         if i % 4 == 0 {
             p.meta.version = Field::new("1.2.1.14 (c3a5fb8a34)", Source::FileDetails);
         }
         if i % 5 == 0 {
             p.meta.category = None;
         }
-        if i % 8 == 1 {
+        if i % 7 == 1 {
             let mut old = p.clone();
             old.path = pm_core::folders::disabled_root(&p.root).join(p.file_name());
             old.enabled = false;

@@ -68,6 +68,30 @@ export component Fade inherits Rectangle {
     init => { root.shown = 1; }
 }
 
+// The name of the button under the mouse. There's only one, drawn by `TipLayer` over the whole window.
+export global Tip {
+    out property <string> text;
+    out property <Point> place;
+    out property <length> width;
+    out property <length> height;
+    out property <bool> at-right;
+    in-out property <bool> shown;
+    in-out property <bool> recent;      // so the next one doesn't wait when the mouse moves straight to it
+    public function show(name: string, at: Point, button-width: length, button-height: length, button-at-right: bool) {
+        text = name;
+        place = at;
+        width = button-width;
+        height = button-height;
+        at-right = button-at-right;
+        shown = true;
+        recent = true;
+    }
+    public function hide() {
+        shown = false;
+        recent = false;
+    }
+}
+
 // What all buttons share: the highlight, the keyboard and the accessibility details.
 component Press inherits Rectangle {
     in property <string> label;
@@ -78,7 +102,9 @@ component Press inherits Rectangle {
     in property <color> lit-color: Theme.hover;
     in property <color> down-color: Theme.pressed;
     out property <bool> lit: enabled && (touch.has-hover || focus.has-focus || open);
+    out property <bool> hovered: touch.has-hover;
     callback clicked;
+    callback pointer(PointerEvent);
     height: Theme.control;
     horizontal-stretch: 0;
     vertical-stretch: 0;
@@ -102,6 +128,7 @@ component Press inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         clicked => { root.clicked(); }
+        pointer-event(e) => { root.pointer(e); }
     }
     @children
 }
@@ -131,31 +158,38 @@ export component AccentButton inherits Press {
     down-color: Theme.accent-pressed;
     opacity: root.enabled ? 1 : 0.45;
     HorizontalLayout {
-        padding-left: Theme.inset;
-        padding-right: Theme.inset;
+        padding-left: Theme.margin-main;
+        padding-right: Theme.margin-main;
         Label { text: root.text; overflow: clip; align: center; color: Theme.on-accent; }
     }
 }
 
 export component IconButton inherits Press {
     in property <Glyph> icon;
+    in property <bool> at-right;        // of a pop-up, so the tooltip lines up with the right side
     width: icon.width + 2 * Theme.margin;
     HorizontalLayout {
         alignment: center;
         Icon { glyph: root.icon; color: root.lit ? Theme.text : Theme.dim; }
     }
-    Tooltip {
-        Fade {
-            background: Theme.panel;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.line;
-            HorizontalLayout {
-                padding: Theme.gap;
-                padding-left: Theme.margin;
-                padding-right: Theme.margin;
-                Label { text: root.label; overflow: clip; }
-            }
+    changed hovered => {
+        wait.running = root.hovered;
+        if (!root.hovered) { Tip.shown = false; }
+    }
+    pointer(e) => {
+        if (e.kind == PointerEventKind.down) {
+            wait.running = false;
+            Tip.hide();
+        } else if (wait.running) {
+            wait.restart();     // waits until the mouse stops
+        }
+    }
+    wait := Timer {
+        running: false;
+        interval: Tip.recent ? 1ms : 500ms;
+        triggered => {
+            self.running = false;
+            Tip.show(root.label, root.absolute-position, root.width, root.height, root.at-right);
         }
     }
 }
@@ -179,11 +213,12 @@ export component Choice inherits Press {
     }
 }
 
-// Opens a menu.
+// Opens a menu. In the accent color while it's on another choice than the first, which shows everything.
 export component MenuButton inherits Press {
     in property <string> text;
     in property <string> name;
     in property <[string]> widest;      // it's as wide as the longest of these, so it never changes width
+    out property <bool> active: text != widest[0];
     label: name;
     opens-down: true;
     accessible-role: combobox;
@@ -194,7 +229,7 @@ export component MenuButton inherits Press {
         spacing: Theme.between;
         VerticalLayout {
             horizontal-stretch: 1;
-            Label { vertical-stretch: 1; text: root.text; }
+            Label { vertical-stretch: 1; text: root.text; color: root.active ? Theme.accent : Theme.text; }
             for option in root.widest: Text {
                 height: 0;
                 opacity: 0;
@@ -204,7 +239,7 @@ export component MenuButton inherits Press {
                 accessible-role: none;
             }
         }
-        Icon { glyph: Icons.chevron-down; color: root.lit ? Theme.text : Theme.dim; }
+        Icon { glyph: Icons.chevron-down; color: root.active ? Theme.accent : root.lit ? Theme.text : Theme.dim; }
     }
 }
 
@@ -244,6 +279,31 @@ export component Popup inherits Rectangle {
     drop-shadow-offset-y: 3px;
     drop-shadow-blur: 14px;
     drop-shadow-color: Theme.shadow;
+}
+
+export component TipLayer {
+    width: 100%;
+    height: 100%;
+    Timer {
+        running: Tip.recent && !Tip.shown;
+        interval: 300ms;
+        triggered => { Tip.recent = false; }
+    }
+    if Tip.shown: Fade {
+        property <length> below: Tip.place.y + Tip.height + Theme.leading;
+        // Lined up with the button's left edge, or its right edge if there's no room.
+        x: max(0px, !Tip.at-right && Tip.place.x + self.width <= root.width
+            ? Tip.place.x : Tip.place.x + Tip.width - self.width);
+        y: below + self.height <= root.height ? below : Tip.place.y - Theme.leading - self.height;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        Popup {
+            HorizontalLayout {
+                padding: Theme.margin;
+                Label { text: Tip.text; overflow: clip; }
+            }
+        }
+    }
 }
 
 // A thin outline around controls that belong together.
@@ -289,27 +349,33 @@ export component Rule inherits Rectangle {
     background: Theme.line;
 }
 
-// A line in a box: a name, an explanation below it, and buttons on the right.
+// A line in a box: a name, a few words about it, and buttons on the right. It only gets higher when they don't fit.
 export component BoxRow inherits HorizontalLayout {
     in property <string> title;
     in property <string> detail;
-    in property <color> color: Theme.text;
-    // Keeps the height of a line without buttons.
-    Rectangle { width: 0; min-height: Theme.control; }
+    in property <bool> buttons;     // has some, so there's a line before them
+    padding-left: Theme.margin;
+    spacing: Theme.gap;
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
-        padding: Theme.margin;
-        padding-top: Theme.leading;
-        padding-bottom: Theme.leading;
-        Paragraph { text: root.title; color: root.color; }
-        if root.detail != "": Paragraph { text: root.detail; }
+        Paragraph { text: root.title; color: Theme.text; }
     }
+    if root.detail != "": VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        padding-left: Theme.margin;
+        // Without buttons it ends where their text would.
+        padding-right: root.buttons ? Theme.margin : Theme.margin - Theme.gap;
+        Paragraph { text: root.detail; }
+    }
+    if root.buttons: Divider { }
     VerticalLayout {
         horizontal-stretch: 0;
         alignment: center;
         HorizontalLayout {
-            padding-left: Theme.gap;
+            // Keeps the height of a line without buttons.
+            min-height: Theme.control;
             spacing: Theme.gap;
             @children
         }
@@ -324,6 +390,7 @@ export component Heading inherits HorizontalLayout {
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
+        spacing: Theme.rows;
         Paragraph { text: root.title; color: Theme.heading; }
         if root.note != "": Paragraph { text: root.note; }
     }
@@ -351,6 +418,7 @@ export component Notice inherits HorizontalLayout {
         IconButton {
             icon: Icons.x;
             label: "Dismiss";
+            at-right: true;
             clicked => { root.dismissed(); }
         }
     }
@@ -531,6 +599,7 @@ export component Dialog inherits Fade {
                             IconButton {
                                 icon: Icons.x;
                                 label: "Close";
+                                at-right: true;
                                 clicked => { root.closed(); }
                             }
                         }
@@ -554,17 +623,19 @@ export component ScrollBar inherits TouchArea {
     in property <length> page;
     in property <length> content;
     in-out property <length> position;      // 0 at the start, negative after it
+    in property <length> gap: Theme.edge;   // the empty space it's in the middle of
     property <length> most: max(0px, content - page);
     property <length> track: (horizontal ? root.width : root.height) - 2 * Theme.leading;
     property <length> thumb: clamp(track * (page / max(1px, content)), min(24px, track), track);
     property <length> place: Theme.leading + (track - thumb) * (-position / max(1px, most));
     property <length> from;
     property <bool> active: self.has-hover || self.pressed;
-    property <length> thickness: active ? 6px : 3px;
+    property <length> thickness: active ? 6px : 4px;     // even, so the middle is on whole pixels
+    property <length> middle: round((gap - thickness) / 2px) * 1px;
     property <color> shade: active ? Theme.dim : Theme.off;
     animate thickness, shade { duration: Theme.quick; easing: ease-out; }
-    width: Theme.inset;
-    height: Theme.inset;
+    width: gap;
+    height: gap;
     visible: most >= 1px;
     pointer-event(e) => {
         if (e.kind == PointerEventKind.down) { root.from = root.position; }
@@ -578,8 +649,8 @@ export component ScrollBar inherits TouchArea {
         }
     }
     Rectangle {
-        x: root.horizontal ? root.place : root.width - self.width - Theme.leading / 2;
-        y: root.horizontal ? root.height - self.height - Theme.leading / 2 : root.place;
+        x: root.horizontal ? root.place : root.middle;
+        y: root.horizontal ? root.middle : root.place;
         width: root.horizontal ? root.thumb : root.thickness;
         height: root.horizontal ? root.thickness : root.thumb;
         border-radius: root.thickness / 2;
@@ -589,6 +660,7 @@ export component ScrollBar inherits TouchArea {
 
 // Scrolls up and down.
 export component Scroll inherits Rectangle {
+    in property <length> gap: Theme.edge;   // to the right of the content, for the scroll bar
     vertical-stretch: 1;
     horizontal-stretch: 1;
     view := ScrollView {
@@ -604,6 +676,7 @@ export component Scroll inherits Rectangle {
         x: parent.width - self.width;
         y: 0;
         height: 100%;
+        gap: root.gap;
         page: view.visible-height;
         content: view.content-height;
         position <=> view.content-y;
