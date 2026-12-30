@@ -547,21 +547,12 @@ export component PluginsPage inherits Rectangle {
                 if Api.group.count > 1: GroupPanel { }
             }
         }
-        bar := Rectangle {
+        Rectangle {
             vertical-stretch: 0;
             background: Theme.panel;
-            // A notice shares the line with the count, or goes above it when there isn't enough room. Either way
-            // the list stays where it is.
-            property <bool> shared: root.available >= 2 * Theme.edge + Theme.inset + 4 * Theme.between
-                + count.preferred-width + message.preferred-width + pending.preferred-width;
-            message := Notice {
-                x: 0;
-                y: 0;
-                visible: false;
-                text: root.notice;
-            }
             VerticalLayout {
-                if root.notice != "" && !bar.shared: NoticeLine { }
+                // Above the count, so the bar grows upward and the top of the list stays where it is.
+                if root.notice != "": NoticeLine { }
                 HorizontalLayout {
                     height: Theme.bar;
                     padding: (Theme.bar - Theme.group) / 2;
@@ -569,34 +560,23 @@ export component PluginsPage inherits Rectangle {
                     padding-left: Theme.edge + Theme.inset;
                     padding-right: Theme.edge;
                     spacing: Theme.between;
-                    count := Label {
+                    Label {
                         horizontal-stretch: 1;
                         text: Api.summary;
                         color: Theme.dim;
                     }
-                    if root.notice != "" && bar.shared: Notice {
-                        horizontal-stretch: 0;
-                        width: self.preferred-width;
-                        padding-right: Api.pending > 0 ? 0px : Theme.frame;
-                        text: root.notice;
-                        bad: Api.message-bad;
-                        dismissed => { Api.message = ""; }
-                    }
-                    pending := HorizontalLayout {
-                        horizontal-stretch: 0;
-                        if Api.pending > 0: Group {
-                            HorizontalLayout {
-                                padding-left: Theme.margin;
-                                padding-right: Theme.margin;
-                                Label { text: Api.pending-text; overflow: clip; }
-                            }
-                            Divider { }
-                            TextButton { text: "Discard"; clicked => {
-                                Api.discard();
-                                list-keys.focus();
-                            } }
-                            AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
+                    if Api.pending > 0: Group {
+                        HorizontalLayout {
+                            padding-left: Theme.margin;
+                            padding-right: Theme.margin;
+                            Label { text: Api.pending-text; overflow: clip; }
                         }
+                        Divider { }
+                        TextButton { text: "Discard"; clicked => {
+                            Api.discard();
+                            list-keys.focus();
+                        } }
+                        AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
                     }
                 }
             }
