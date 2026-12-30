@@ -64,9 +64,28 @@ pub fn signer(data: &[u8]) -> Option<String> {
         if its_issuer != issuer || first(details, INTEGER)? != number {
             return None;
         }
-        // The common name can say what the certificate is for, such as "Developer ID Application: …".
-        part(subject, ORGANIZATION).or_else(|| part(subject, COMMON_NAME))
+        [ORGANIZATION, COMMON_NAME].iter().find_map(|kind| owner(&part(subject, kind)?))
     })
+}
+
+/// Apple's developer certificates are named for what they do and whose they are, such as
+/// "Developer ID Application: Example Audio (AB12CD34EF)". Returns only whose it is.
+fn owner(name: &str) -> Option<String> {
+    let name = name.trim();
+    let (purpose, rest) = name.split_once(':').unwrap_or((name, ""));
+    if !matches!(purpose.trim(), "Developer ID Application" | "Developer ID Installer" | "Apple Development"
+        | "Apple Distribution" | "Mac Developer" | "3rd Party Mac Developer Application"
+        | "3rd Party Mac Developer Installer")
+    {
+        return Some(name.to_string());
+    }
+    let team = |id: &str| id.len() == 10 && id.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    let rest = rest.trim();
+    let owner = match rest.strip_suffix(')').and_then(|r| r.rsplit_once('(')) {
+        Some((owner, id)) if team(id) => owner.trim(),
+        _ => rest,
+    };
+    (!owner.is_empty()).then(|| owner.to_string())
 }
 
 fn part(name: &[u8], wanted: &[u8]) -> Option<String> {
@@ -111,6 +130,22 @@ mod tests {
         // Without a company there's only the certificate's name.
         let name = include_bytes!("../tests/data/signature-name-only.der");
         assert_eq!(signer(name).as_deref(), Some("Example Person"));
+    }
+
+    #[test]
+    fn the_name_of_the_certificate_is_not_the_company() {
+        let named = include_bytes!("../tests/data/signature-apple-name-only.der");
+        assert_eq!(signer(named).as_deref(), Some("Example Audio"));
+        for (name, wanted) in [
+            ("Developer ID Application: Example Audio", Some("Example Audio")),
+            ("Developer ID Application: Example (Audio) (AB12CD34EF)", Some("Example (Audio)")),
+            ("Developer ID Installer: Example (Audio)", Some("Example (Audio)")),
+            ("Developer ID Application", None),
+            ("Developer ID Application: (AB12CD34EF)", None),
+            ("Studio: Example (AB12CD34EF)", Some("Studio: Example (AB12CD34EF)")),
+        ] {
+            assert_eq!(owner(name).as_deref(), wanted, "{name}");
+        }
     }
 
     #[test]

@@ -33,6 +33,7 @@ export component Settings inherits Dialog {
             y: 0;
             // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.
             width: parent.width + Theme.dialog-margin - 1px;
+            gap: Theme.dialog-margin - 1px;
             height: parent.height + (Api.message == "" ? Theme.dialog-margin - 1px : Theme.between);
             VerticalLayout {
                 x: 0;
