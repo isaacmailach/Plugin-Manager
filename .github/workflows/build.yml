@@ -127,7 +127,8 @@ jobs:
       matrix:
         include:
           - { os: macos-latest, name: Mac, file: "Plugin Manager.zip" }
-          - { os: ubuntu-latest, name: Linux, file: plugin-manager.tar.gz }
+          # Not the latest, because the app only starts on systems at least as new as this one.
+          - { os: ubuntu-24.04, name: Linux, file: plugin-manager.tar.gz }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -141,8 +142,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-release-${{ hashFiles('Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-release-
+          key: ${{ matrix.os }}-release-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.os }}-release-
       - name: Test
         run: cargo test --workspace --release --locked
       - name: Build
