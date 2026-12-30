@@ -74,13 +74,15 @@ export global Tip {
     out property <Point> place;
     out property <length> width;
     out property <length> height;
+    out property <bool> at-right;
     in-out property <bool> shown;
     in-out property <bool> recent;      // so the next one doesn't wait when the mouse moves straight to it
-    public function show(name: string, at: Point, button-width: length, button-height: length) {
+    public function show(name: string, at: Point, button-width: length, button-height: length, button-at-right: bool) {
         text = name;
         place = at;
         width = button-width;
         height = button-height;
+        at-right = button-at-right;
         shown = true;
         recent = true;
     }
@@ -156,14 +158,15 @@ export component AccentButton inherits Press {
     down-color: Theme.accent-pressed;
     opacity: root.enabled ? 1 : 0.45;
     HorizontalLayout {
-        padding-left: Theme.inset;
-        padding-right: Theme.inset;
+        padding-left: Theme.margin-main;
+        padding-right: Theme.margin-main;
         Label { text: root.text; overflow: clip; align: center; color: Theme.on-accent; }
     }
 }
 
 export component IconButton inherits Press {
     in property <Glyph> icon;
+    in property <bool> at-right;        // of a pop-up, so the tooltip lines up with the right side
     width: icon.width + 2 * Theme.margin;
     HorizontalLayout {
         alignment: center;
@@ -186,7 +189,7 @@ export component IconButton inherits Press {
         interval: Tip.recent ? 1ms : 500ms;
         triggered => {
             self.running = false;
-            Tip.show(root.label, root.absolute-position, root.width, root.height);
+            Tip.show(root.label, root.absolute-position, root.width, root.height, root.at-right);
         }
     }
 }
@@ -288,7 +291,8 @@ export component TipLayer {
     if Tip.shown: Fade {
         property <length> below: Tip.place.y + Tip.height + Theme.leading;
         // Lined up with the button's left edge, or its right edge if there's no room.
-        x: max(0px, Tip.place.x + self.width <= root.width ? Tip.place.x : Tip.place.x + Tip.width - self.width);
+        x: max(0px, !Tip.at-right && Tip.place.x + self.width <= root.width
+            ? Tip.place.x : Tip.place.x + Tip.width - self.width);
         y: below + self.height <= root.height ? below : Tip.place.y - Theme.leading - self.height;
         width: self.preferred-width;
         height: self.preferred-height;
@@ -406,6 +410,7 @@ export component Notice inherits HorizontalLayout {
         IconButton {
             icon: Icons.x;
             label: "Dismiss";
+            at-right: true;
             clicked => { root.dismissed(); }
         }
     }
@@ -586,6 +591,7 @@ export component Dialog inherits Fade {
                             IconButton {
                                 icon: Icons.x;
                                 label: "Close";
+                                at-right: true;
                                 clicked => { root.closed(); }
                             }
                         }
