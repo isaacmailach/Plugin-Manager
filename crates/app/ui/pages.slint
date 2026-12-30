@@ -48,10 +48,14 @@ component RepairGroup inherits VerticalLayout {
     }
 }
 
-export component PermissionsPage inherits Page {
-    intro: "Finds plugins that only work for one Windows account, or only when your DAW runs as administrator.";
+export component IssuesPage inherits Page {
+    callback show-duplicates();
+    intro: Api.permissions-supported ? "Finds problems with permissions, and plugins with duplicates." : "Finds plugins with duplicates.";
 
-    if !Api.permissions-supported: Paragraph { text: "Permission checks are only needed on Windows."; }
+    if Api.attention == 0 && Api.duplicated == 0: Heading {
+        title: "No issues found";
+        note: Api.permissions-supported ? "Every plugin works for every account on this PC, and none has a duplicate." : "No plugin has a duplicate.";
+    }
 
     if Api.issues.length > 0: VerticalLayout {
         spacing: Theme.rows;
@@ -71,16 +75,23 @@ export component PermissionsPage inherits Page {
         }
     }
 
-    if Api.permissions-supported: RepairGroup {
-        title: Api.locked-plugins.length == 0 ? "No locked plugins"
-            : Api.locked-plugins.length == 1 ? "1 locked plugin"
-            : Api.locked-plugins.length + " locked plugins";
-        note: Api.locked-plugins.length == 0 ? "Every plugin works for every account on this PC." : "Some accounts cannot use these plugins.";
+    if Api.locked-plugins.length > 0: RepairGroup {
+        title: Api.locked-plugins.length == 1 ? "1 locked plugin" : Api.locked-plugins.length + " locked plugins";
+        note: "They only work for some Windows accounts, or only when your DAW runs as administrator.";
         items: Api.locked-plugins;
         one: "Repair";
         all: "Repair all";
         primary: true;
         run-all => { Api.repair-all(true); }
+    }
+
+    if Api.duplicated > 0: Box {
+        BoxRow {
+            title: Api.duplicated == 1 ? "1 plugin has a duplicate" : Api.duplicated + " plugins have duplicates";
+            detail: Api.duplicated == 1 ? "It has an enabled and a disabled copy." : "Each has an enabled and a disabled copy.";
+            TextButton { text: "Show"; clicked => { root.show-duplicates(); } }
+            TextButton { text: "Resolve"; clicked => { Api.resolve-duplicates(); } }
+        }
     }
 
     if Api.custom-plugins.length > 0: RepairGroup {

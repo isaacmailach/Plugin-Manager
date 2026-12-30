@@ -121,7 +121,8 @@ export global Api {
 
     in property <bool> permissions-supported; // true on Windows
     in property <bool> include-32bit;
-    in property <int> attention;
+    in property <int> attention;        // problems with permissions; duplicates may be intended
+    in property <int> duplicated;       // plugins with an enabled and a disabled copy
     in property <[IssueRow]> issues;
     in property <[RepairRow]> locked-plugins;
     in property <[RepairRow]> custom-plugins;
@@ -132,7 +133,6 @@ export global Api {
     in property <[string]> format-options;
     in property <[int]> format-counts;
     in property <[int]> status-counts;
-    in property <int> resolvable;       // pairs of duplicates on show, while that filter is on
     in-out property <int> format-index;
     in property <bool> choosing;        // the first-start screen is open
     in property <bool> can-continue;

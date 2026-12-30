@@ -312,7 +312,7 @@ pub fn refresh(api: &Api, s: &State) {
     if let Some(m) = update_model(api.get_status_counts(), statuses) {
         api.set_status_counts(m);
     }
-    api.set_resolvable(if s.status == 4 { s.shown_pairs().len() as i32 } else { 0 });
+    api.set_duplicated(s.duplicated().len() as i32);
 
     let row = |p: &Plugin, detail: &str| RepairRow {
         path: p.path.to_string_lossy().as_ref().into(),

@@ -381,11 +381,12 @@ export component PluginsPage inherits Rectangle {
     in property <string> notice;
     property <bool> filtered: search.text != "" || status.active || Api.format-index != 0 || vendor.active;
 
-    function clear-filters() {
+    // Sets the first filter, and clears the others and the search.
+    public function show-only(choice: int) {
         search.text = "";
-        status.current-index = 0;
+        status.current-index = choice;
         Api.format-index = 0;
-        Api.filter("", 0);
+        Api.filter("", choice);
         Api.filter-format(0);
         Api.pick-vendor(0, "");
         list-keys.focus();
@@ -537,7 +538,7 @@ export component PluginsPage inherits Rectangle {
                             }
                             if root.filtered && !Api.nothing-installed: HorizontalLayout {
                                 alignment: center;
-                                Group { TextButton { text: "Clear filters"; clicked => { root.clear-filters(); } } }
+                                Group { TextButton { text: "Clear filters"; clicked => { root.show-only(0); } } }
                             }
                         }
                     }

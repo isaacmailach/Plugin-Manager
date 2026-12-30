@@ -1,7 +1,8 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
 //! `cargo run -- --demo` (add a page number, 0 to 2, to open that page, 3 for Settings, or 4 for
 //! the first-start screen). Add `--many` for a big library with long names and missing details,
-//! and `--notice` with a text to show it as a notice.
+//! `--notice` with a text to show it as a notice, and `--issues` with `none`, `locked` or
+//! `duplicates` to have only those.
 
 use crate::app::{Choice, State};
 use pm_core::store::HistoryEntry;
@@ -15,7 +16,11 @@ pub fn requested() -> Option<i32> {
 }
 
 pub fn notice() -> Option<String> {
-    std::env::args().skip_while(|a| a != "--notice").nth(1)
+    value("--notice")
+}
+
+fn value(flag: &str) -> Option<String> {
+    std::env::args().skip_while(|a| a != flag).nth(1)
 }
 
 pub fn fill(s: &mut State) {
@@ -76,12 +81,22 @@ pub fn fill(s: &mut State) {
     if std::env::args().any(|a| a == "--many") {
         add_many(s);
     }
+    let only = value("--issues");
+    let wanted = |kind: &str| only.as_deref().is_none_or(|o| o == kind);
+    if !wanted("duplicates") {
+        let copies = pm_core::scan::copies(&s.plugins);
+        s.plugins.retain(|p| p.enabled || !copies.contains_key(&p.path));
+    }
+    if wanted("locked") {
+        s.issues = vec![FolderIssue {
+            path: root.clone(),
+            summary: "Everyone can change or replace your plugins without approval from an administrator.".into(),
+            fixable: true,
+        }];
+    } else {
+        s.plugins.iter_mut().for_each(|p| p.perm = PermStatus::Ok);
+    }
     s.copies = pm_core::scan::copies(&s.plugins);
-    s.issues = vec![FolderIssue {
-        path: root.clone(),
-        summary: "Everyone can change or replace your plugins without approval from an administrator.".into(),
-        fixable: true,
-    }];
     s.pending = [root.join("Moraine.vst3"), root.join("Ironwood Drums.vst3")].into();
     s.selection.replace([root.join("Ferrous Comp 76.vst3")]);
     s.history = [
