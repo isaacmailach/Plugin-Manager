@@ -310,19 +310,22 @@ component DetailsPanel inherits Panel {
     title: Api.details.name;
     subtitle: Api.details.subtitle;
     folder: Api.details.path;
-    if Api.details.problem != "": Problem {
-        title: "Locked";
-        title-color: Theme.warn;
-        text: Api.details.problem;
-        action: "Repair";
-        tip: "Without access, a DAW can only load it when run as administrator.";
-        clicked => { Api.repair(Api.details.path); }
-    }
-    if Api.details.copy != "": Problem {
-        title: "Duplicate";
-        text: Api.details.copy;
-        action: "Keep this copy";
-        clicked => { Api.keep(Api.details.path); }
+    if Api.details.problem != "" || Api.details.copy != "": VerticalLayout {
+        spacing: Theme.rows;
+        if Api.details.problem != "": Problem {
+            title: "Locked";
+            title-color: Theme.warn;
+            text: Api.details.problem;
+            action: "Repair";
+            tip: "Without access, a DAW can only load it when run as administrator.";
+            clicked => { Api.repair(Api.details.path); }
+        }
+        if Api.details.copy != "": Problem {
+            title: "Duplicate";
+            text: Api.details.copy;
+            action: "Keep this copy";
+            clicked => { Api.keep(Api.details.path); }
+        }
     }
     VerticalLayout {
         spacing: Theme.between;
