@@ -162,7 +162,7 @@ export component App inherits Window {
                         enabled: !Api.update-fixed;
                         clicked => { root.updating = !Api.cancel-update(); }
                     }
-                    if Api.update-action != "": TextButton {
+                    if Api.update-action != "": AccentButton {
                         text: Api.update-action;
                         enabled: Api.update-ready;
                         clicked => {
