@@ -14,6 +14,13 @@ export struct PluginRow {
     selected: bool,
 }
 
+export struct ColumnWidths {
+    name: length,       // at least; it also fills the list
+    vendor: length,
+    category: length,
+    spare: length,      // left empty at the end, after columns were made narrower
+}
+
 export struct VendorRow {
     label: string,
     name: string,
@@ -62,7 +69,8 @@ export struct IssueRow {
 export struct HistoryRow {
     index: int,
     label: string,
-    when: string,
+    date: string,
+    time: string,
     can-undo: bool,
     undone: bool,
 }
@@ -102,6 +110,8 @@ export global Api {
     in property <string> vendor-label;
     in property <int> pending;
     in property <string> pending-text;
+    out property <ColumnWidths> default-columns: { name: 140px, vendor: 150px, category: 120px, spare: 0px };
+    in-out property <ColumnWidths> columns: default-columns;
     in property <int> sort-column: 1;
     in property <bool> sort-down;
     in property <bool> nothing-installed;
@@ -120,6 +130,9 @@ export global Api {
     in property <[FormatRow]> formats;
     in property <bool> many-formats;    // more than one is being scanned
     in property <[string]> format-options;
+    in property <[int]> format-counts;
+    in property <[int]> status-counts;
+    in property <int> resolvable;       // pairs of duplicates on show, while that filter is on
     in-out property <int> format-index;
     in property <bool> choosing;        // the first-start screen is open
     in property <bool> can-continue;
@@ -129,6 +142,8 @@ export global Api {
     in-out property <bool> message-bad;
     in property <bool> asking;
     in property <Ask> ask;
+    in property <[string]> ask-options; // which copies to keep, when that's part of the question
+    in property <int> ask-choice;
 
     callback quit();
     callback rescan();
@@ -137,6 +152,7 @@ export global Api {
     callback search-vendors(string);
     callback pick-vendor(int, string);
     callback sort(int);
+    callback save-columns();
     callback select(string, bool, bool); // with Ctrl, with Shift
     callback select-all();
     callback set-selected(bool);
@@ -149,6 +165,8 @@ export global Api {
     callback repair(string);
     callback keep(string);      // and remove the other copy
     callback keep-selected();
+    callback resolve-duplicates();
+    callback choose-kept(int);
     callback export-list();
     callback repair-all(bool); // true for locked plugins, false for ones with their own permissions
     callback fix-folder(string);

@@ -3,6 +3,9 @@
 See, search, enable, disable and repair your audio plugins on Windows, Mac and Linux.
 Windows is the main target. The Mac and Linux versions haven't been tried on a real studio computer yet.
 
+<!-- Slint's royalty-free license asks for this badge here, or for its AboutSlint widget in the app. -->
+<a href="https://slint.dev"><img src="packaging/made-with-slint.png" alt="Made with Slint" width="106"></a>
+
 | Format | Windows | Mac | Linux |
 |---|---|---|---|
 | VST3 | ✓ | ✓ | ✓ |
@@ -18,7 +21,7 @@ VST2 won't be supported. You choose which formats to scan the first time the app
 - **Lists your plugins** with manufacturer, category, version and VST version, where the plugin gives them.
   It all comes from the plugin files, so there's nothing to fill in.
 - **Enables and disables plugins** one at a time or in groups (Ctrl+click, Shift+click or Ctrl+A), by moving them to a folder such as `VST3_DISABLED` beside the real one. AAX uses Pro Tools' own `Plug-Ins (Unused)` folder.
-- **Finds and removes duplicates**, such as when an installer restores a plugin you disabled. You choose which copy to keep, and the other moves to the Recycle Bin.
+- **Finds and removes duplicates**, such as when an installer restores a plugin you disabled. You choose which copy to keep, one plugin at a time or for all of them at once, and the other moves to the Recycle Bin.
 - **Exports the list** as a spreadsheet file (CSV), with whatever search and filters are on.
 - **Finds and repairs locked plugins** (Windows): ones that only work for the account that installed them.
 - **Undoes** any of its changes from the History page. (On a Mac, a removed copy has to be dragged back from the Trash.)

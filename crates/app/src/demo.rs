@@ -1,6 +1,6 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
 //! `cargo run -- --demo` (add a page number, 0 to 2, to open that page, 3 for Settings, or 4 for
-//! the first-start screen).
+//! the first-start screen). Add `--many` for a big library with long names and missing details.
 
 use crate::app::{Choice, State};
 use pm_core::store::HistoryEntry;
@@ -68,6 +68,9 @@ pub fn fill(s: &mut State) {
         old.meta.version = Field::new(version, Source::FileDetails);
         s.plugins.push(old);
     }
+    if std::env::args().any(|a| a == "--many") {
+        add_many(s);
+    }
     s.copies = pm_core::scan::copies(&s.plugins);
     s.issues = vec![FolderIssue {
         path: root.clone(),
@@ -76,14 +79,43 @@ pub fn fill(s: &mut State) {
     }];
     s.pending = [root.join("Moraine.vst3"), root.join("Ironwood Drums.vst3")].into();
     s.selection.replace([root.join("Ferrous Comp 76.vst3")]);
-    s.history = [("Disabled Old Mill Limiter", false), ("Repaired permissions for Basin Reverb and Paperclip", false), ("Disabled Quarry Bass", true)]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (label, undone))| HistoryEntry {
-            when: 1_797_900_000 + i as u64 * 4000,
-            label: label.into(),
-            undo: Vec::new(),
-            undone,
-        })
-        .collect();
+    s.history = [
+        (1_772_363_200, "Disabled Old Mill Limiter", false),
+        (1_778_324_400, "Repaired permissions for Basin Reverb and Paperclip", false),
+        (1_794_395_200, "Removed the duplicates of Glasswing EQ, Halftone Delay, Marlowe & Finch Vintage Channel Strip and Tape Machine Collection and 24 more", false),
+        (1_796_814_660, "Disabled Quarry Bass", true),
+        (1_798_402_800, "Enabled Moraine", true),
+    ]
+    .map(|(when, label, undone)| HistoryEntry { when, label: label.into(), undo: Vec::new(), undone })
+    .into();
+}
+
+/// About 900 plugins, half of them AAX, with long names, missing details, duplicates and locked files.
+fn add_many(s: &mut State) {
+    let some: Vec<Plugin> = s.plugins.iter().filter(|p| p.enabled).cloned().collect();
+    let endings = ["", " Pro", " LE", " Vintage Channel Strip and Tape Machine Collection", " 2", " X"];
+    let makers = ["Marlowe & Finch Acoustic Instruments Company, Ltd.", "Ferrous", "Ötzi Klangwerkstatt GmbH", ""];
+    for i in 0..860 {
+        let mut p = some[i / 2 % some.len()].clone();
+        let name = format!("{}{}", p.name(), endings[i / 20 % endings.len()]);
+        p.format = if i % 2 == 0 { Format::Vst3 } else { Format::Aax };
+        p.root = PathBuf::from(r"C:\Program Files\Common Files").join(["VST3", r"Avid\Audio\Plug-Ins"][i % 2]);
+        p.path = p.root.join(format!("{name} {}.{}", i / 20, ["vst3", "aaxplugin"][i % 2]));
+        if i % 3 == 0 {
+            p.meta.vendor = Field::new(makers[i / 3 % makers.len()], Source::FileDetails);
+        }
+        if i % 4 == 0 {
+            p.meta.version = Field::new("1.2.1.14 (c3a5fb8a34)", Source::FileDetails);
+        }
+        if i % 5 == 0 {
+            p.meta.category = None;
+        }
+        if i % 8 == 1 {
+            let mut old = p.clone();
+            old.path = pm_core::folders::disabled_root(&p.root).join(p.file_name());
+            old.enabled = false;
+            s.plugins.push(old);
+        }
+        s.plugins.push(p);
+    }
 }

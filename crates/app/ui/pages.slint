@@ -1,11 +1,9 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Divider, Heading } from "controls.slint";
+import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Scroll, Heading } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
-component Page inherits ScrollView {
+component Page inherits Scroll {
     in property <string> intro;
-    horizontal-scrollbar-policy: always-off;
     HorizontalLayout {
         alignment: center;
         VerticalLayout {
@@ -96,30 +94,29 @@ export component PermissionsPage inherits Page {
     }
 }
 
-// The change, when it was made, and Undo. The dates line up, because every line has room for Undo.
+// When a change was made, what it was, and whether it can be or was undone. The columns line up on every line.
 component HistoryLine inherits HorizontalLayout {
     in property <HistoryRow> item;
+    in property <length> date-width;
+    in property <length> time-width;
     height: Theme.control;
     padding-left: Theme.margin;
     spacing: Theme.between;
-    Label {
-        horizontal-stretch: 1;
-        text: root.item.label;
-        color: root.item.undone ? Theme.dim : Theme.text;
-    }
-    if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
+    Label { width: root.date-width; text: root.item.date; overflow: clip; color: Theme.dim; }
+    Label { width: root.time-width; text: root.item.time; overflow: clip; align: right; color: Theme.dim; }
     HorizontalLayout {
-        horizontal-stretch: 0;
-        spacing: Theme.gap;
-        HorizontalLayout {
-            padding-right: Theme.margin;
-            Label { text: root.item.when; overflow: clip; color: Theme.dim; }
+        horizontal-stretch: 1;
+        padding-left: Theme.between;
+        padding-right: root.item.can-undo ? 0px : Theme.margin;     // the button has its own
+        spacing: Theme.between;
+        Label {
+            horizontal-stretch: 1;
+            text: root.item.label;
+            color: root.item.undone ? Theme.dim : Theme.text;
         }
-        Divider { visible: root.item.can-undo; }
-        TextButton {
+        if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
+        if root.item.can-undo: TextButton {
             text: "Undo";
-            visible: root.item.can-undo;
-            enabled: root.item.can-undo;
             clicked => { Api.undo(root.item.index); }
         }
     }
@@ -128,11 +125,32 @@ component HistoryLine inherits HorizontalLayout {
 export component HistoryPage inherits Page {
     intro: "Every change made by this app. Undo works backwards from the latest one.";
     if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
-    if Api.history.length > 0: Box {
-        for item[i] in Api.history: VerticalLayout {
-            spacing: Theme.gap;
-            if i > 0: Rule { }
-            HistoryLine { item: item; }
+    if Api.history.length > 0: Rectangle {
+        // Not shown. Each is as wide as the widest text in it, in whatever font is used.
+        dates := VerticalLayout {
+            x: 0;
+            y: 0;
+            height: 0;
+            visible: false;
+            for item in Api.history: Label { text: item.date; overflow: clip; }
+        }
+        times := VerticalLayout {
+            x: 0;
+            y: 0;
+            height: 0;
+            visible: false;
+            for item in Api.history: Label { text: item.time; overflow: clip; }
+        }
+        Box {
+            for item[i] in Api.history: VerticalLayout {
+                spacing: Theme.gap;
+                if i > 0: Rule { }
+                HistoryLine {
+                    item: item;
+                    date-width: dates.preferred-width;
+                    time-width: times.preferred-width;
+                }
+            }
         }
     }
 }

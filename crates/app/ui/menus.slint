@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Label, MenuButton, MenuRow, Fade, Popup, Rule, SearchField } from "controls.slint";
+import { Label, MenuButton, MenuRow, Fade, Popup, Rule, SearchField, ScrollBar } from "controls.slint";
 import { Api } from "types.slint";
 
 // Around a menu, so its shadow isn't cut off. A click there closes the menu.
@@ -20,6 +20,7 @@ component Surround inherits Fade {
 // A menu for a short, fixed list.
 export component Dropdown inherits MenuButton {
     in property <[string]> model;
+    in property <[int]> counts;
     in-out property <int> current-index;
     callback selected();
     property <int> highlighted;
@@ -71,6 +72,7 @@ export component Dropdown inherits MenuButton {
                     padding: Theme.frame;
                     for item[i] in root.model: MenuRow {
                         text: item;
+                        note: root.counts[i];
                         chosen: i == root.current-index;
                         highlighted: root.moved && i == root.highlighted;
                         clicked => { root.choose(i); }
@@ -83,6 +85,7 @@ export component Dropdown inherits MenuButton {
 
 // The manufacturer menu, with a search field and plugin counts.
 export component VendorPicker inherits MenuButton {
+    in property <length> bottom;        // of the window; a menu that passes it would move up over its button
     property <int> highlighted;
     property <bool> moved;      // with the arrow keys; until then only the check marks a choice
     open: popup.is-open;
@@ -108,7 +111,7 @@ export component VendorPicker inherits MenuButton {
         x: root.width - self.width + Theme.edge + Theme.frame;
         y: root.height + Theme.frame;
         width: 300px + 2 * Theme.edge;
-        height: 380px;
+        height: min(380px, root.bottom - root.absolute-position.y - self.y);
         close-policy: PopupClosePolicy.close-on-click-outside;
 
         Surround {
@@ -158,6 +161,8 @@ export component VendorPicker inherits MenuButton {
                         list := ListView {
                             width: 100%;
                             height: 100%;
+                            vertical-scrollbar-policy: always-off;
+                            horizontal-scrollbar-policy: always-off;
                             for item[i] in Api.vendors: Rectangle {
                                 height: Theme.row;
                                 MenuRow {
@@ -171,6 +176,14 @@ export component VendorPicker inherits MenuButton {
                                     clicked => { root.choose(i); }
                                 }
                             }
+                        }
+                        ScrollBar {
+                            x: parent.width - self.width;
+                            y: 0;
+                            height: 100%;
+                            page: list.visible-height;
+                            content: list.content-height;
+                            position <=> list.content-y;
                         }
                         if Api.vendors.length == 0: Label {
                             text: "No manufacturers match.";
