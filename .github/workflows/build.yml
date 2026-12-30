@@ -20,6 +20,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Finds out before a release whether the secret belongs to the public key in the app.
+  key:
+    name: Update key
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sign something with it
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          echo test > Plugin-Manager-0.0.0-Windows-Setup.exe
+          packaging/sign.sh Plugin-Manager-0.0.0-Windows-Setup.exe
+
   windows:
     name: Windows
     runs-on: windows-latest

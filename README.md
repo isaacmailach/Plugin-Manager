@@ -90,8 +90,7 @@ v1.2.3, is newer than the app, and has `Plugin-Manager-1.2.3-Windows-Setup.exe` 
 
 The installer runs as administrator, so the app only opens one that's signed for that version. The signature is
 an Ed25519 one, made by `packaging/sign.sh` in the release job, and isn't Windows code signing. The private key is the
-repository secret `UPDATE_SIGNING_KEY`, and the public key is in `crates/core/src/update.rs`. Until there's a public
-key, the button opens the download page.
+repository secret `UPDATE_SIGNING_KEY`, and the public key is in `crates/core/src/update.rs`.
 
 Installed apps depend on the address of the releases, the file names, the signed text and the pair of keys, so these
 can't change. If the private key is lost, make a new pair as `packaging/sign.sh` says. The next version then has to be

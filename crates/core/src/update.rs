@@ -14,9 +14,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 /// The public half of the key that installers are signed with, in base64. The private half is a
-/// secret in the repository's settings on GitHub. While this is empty, the button leads to the
-/// download page instead.
-const KEY: &str = "";
+/// secret in the repository's settings on GitHub.
+const KEY: &str = "JbnukI5CI93FFUgxwoCmDjelaycrQ4cKdAbQcEFtgUs=";
 
 const LATEST: &str = "https://api.github.com/repos/isaacmailach/Plugin-Manager/releases/latest";
 const PAGE: &str = "https://github.com/isaacmailach/Plugin-Manager/releases/tag/v";
@@ -107,7 +106,7 @@ pub fn check() -> Option<Release> {
         .limit(5_000_000)
         .read_to_vec()
         .ok()?;
-    newer(&serde_json::from_slice(&answer).ok()?, env!("CARGO_PKG_VERSION"), is_installed() && !key().is_empty())
+    newer(&serde_json::from_slice(&answer).ok()?, env!("CARGO_PKG_VERSION"), is_installed())
 }
 
 /// Whether this copy was installed on Windows, rather than being the portable one.
@@ -335,6 +334,11 @@ mod tests {
     fn sign(pair: &Ed25519KeyPair, version: &str, file: &[u8]) -> String {
         let digest: String = Sha256::digest(file).iter().map(|b| format!("{b:02x}")).collect();
         STANDARD.encode(pair.sign(format!("Plugin Manager update\n{version}\n{digest}\n").as_bytes()))
+    }
+
+    #[test]
+    fn the_public_key_is_usable() {
+        assert_eq!(STANDARD.decode(KEY).unwrap().len(), 32);
     }
 
     #[test]
