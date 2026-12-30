@@ -149,6 +149,9 @@ fn add_many(s: &mut State) {
         if i % 4 == 0 {
             p.meta.version = Field::new("1.2.1.14 (c3a5fb8a34)", Source::FileDetails);
         }
+        if i % 9 == 2 {
+            p.meta.version = Field::new(["2.117.20240328", "1.7.2+12", "1.0.0RC5", "Release 7 build 12"][i / 9 % 4], Source::FileDetails);
+        }
         if i % 5 == 0 {
             p.meta.category = None;
         }

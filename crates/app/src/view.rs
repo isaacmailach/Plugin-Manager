@@ -22,6 +22,12 @@ pub fn category(p: &Plugin) -> String {
     pretty_category(&text(&p.meta.category))
 }
 
+/// "1.2.1.14" of "1.2.1.14 (c3a5fb8a34)", for the list. The details and the export have all of it.
+fn short_version(all: &str) -> &str {
+    let first = all.split_whitespace().next().unwrap_or_default();
+    if first.starts_with(|c: char| c.is_ascii_digit()) { first } else { all }
+}
+
 /// Compares text the way people do: ignoring case, and with "10" after "9".
 pub fn natural(a: &str, b: &str) -> Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
@@ -272,7 +278,8 @@ pub fn refresh(api: &Api, s: &State) {
                 file: p.file_name().into(),
                 vendor: text(&p.meta.vendor).into(),
                 category: category(p).into(),
-                version: text(&p.meta.version).into(),
+                version: short_version(&text(&p.meta.version)).into(),
+                version_all: text(&p.meta.version).into(),
                 vst: text(&p.meta.sdk_version).into(),
                 format: p.format.short_label().into(),
                 enabled: s.will_be_enabled(p),
@@ -519,6 +526,14 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_shows_the_number_of_a_version() {
+        assert_eq!(short_version("1.2.1.14 (c3a5fb8a34)"), "1.2.1.14");
+        for whole in ["2.117.20240328", "1.7.2+12", "1.0.0RC5", "Release 7 b", ""] {
+            assert_eq!(short_version(whole), whole);
+        }
+    }
 
     #[test]
     fn versions_sort_like_numbers() {

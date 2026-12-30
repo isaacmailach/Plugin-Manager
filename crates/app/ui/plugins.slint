@@ -1,13 +1,13 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, BoxRow, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice, Link, Ring, Keyboard } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, BoxRow, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice, Link, Ring, Keyboard, Tip, TipWait } from "controls.slint";
 import { Api, PluginRow, ColumnWidths } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
 // Shared by the header and the rows, so they always line up.
-// The switch and the name stay in place. When the other columns don't fit, the manufacturer and
-// category become narrower, and after that they scroll sideways.
+// The switch and the name stay in place. When the other columns don't fit, the manufacturer,
+// category and version become narrower, and after that they scroll sideways.
 global Columns {
     out property <length> toggle: 40px;         // room for "On" and the arrow
     out property <length> name-least: 140px;
@@ -17,7 +17,6 @@ global Columns {
     property <length> vendor-least: min(vendor-chosen, 104px);
     property <length> category-least: min(category-chosen, 88px);
     out property <length> format: 68px;
-    out property <length> version: 76px;
     out property <length> vst: 52px;
     out property <length> status-least: 128px; // fits "Locked, duplicate"
 
@@ -28,21 +27,24 @@ global Columns {
 
     property <length> vendor-chosen: clamp(Api.columns.vendor, resizable-least, resizable-most);
     property <length> category-chosen: clamp(Api.columns.category, resizable-least, resizable-most);
-    property <length> narrower: clamp(too-wide - Api.columns.scroll, 0px, vendor-chosen - vendor-least + category-chosen - category-least);
-    property <float> part: narrower == 0px ? 0 : narrower / (vendor-chosen - vendor-least + category-chosen - category-least);
+    property <length> version-most: 104px;      // fits "2.117.20240328"
+    property <length> version-least: 76px;
+    property <length> can-give: vendor-chosen - vendor-least + category-chosen - category-least + version-most - version-least;
+    property <float> part: clamp((too-wide - Api.columns.scroll) / can-give, 0, 1);
     out property <length> vendor: vendor-chosen - part * (vendor-chosen - vendor-least);
     out property <length> category: category-chosen - part * (category-chosen - category-least);
+    out property <length> version: version-most - part * (version-most - version-least);
     // The columns after the name, and the space around them.
-    property <length> same: Theme.between / 2 + version + vst + status-least + Theme.inset
+    property <length> same: Theme.between / 2 + vst + status-least + Theme.inset
         + 4 * Theme.between + (Api.many-formats ? format + Theme.between : 0px);
-    property <length> others: same + vendor + category;
+    property <length> others: same + vendor + category + version;
     property <length> before-name: Theme.inset + toggle + 1.5 * Theme.between;
     property <length> space: row - before-name - others;    // left for the name if nothing scrolls
     // The name fills the list, but never takes so much that the other columns can't be read.
     property <length> name-chosen: clamp(Api.columns.name, name-least, max(name-least, row - before-name - 200px));
     out property <length> name: max(space - Api.columns.spare, name-chosen);
     // By how much the columns don't fit at the widths that were chosen.
-    property <length> too-wide: before-name + name-chosen + same + vendor-chosen + category-chosen - row;
+    property <length> too-wide: before-name + name-chosen + same + version-most + vendor-chosen + category-chosen - row;
 
     out property <length> fixed: before-name + name;        // the part that stays in place
     out property <length> moving: max(others, row - fixed);
@@ -170,6 +172,26 @@ component HeaderCell inherits Rectangle {
     }
 }
 
+// Text in a row, with a tooltip if it's cut short.
+component Cell {
+    in property <string> text;
+    in property <string> all: text;     // when the text is only part of it
+    in property <color> color: Theme.dim;
+    in property <bool> over;            // the mouse is on this part of the row
+    in property <length> mouse;         // where it is in the window
+    public function pointer(e: PointerEvent) { tip.pointer(e); }
+    Label { width: 100%; height: 100%; text: root.text; color: root.color; }
+    // Not shown. How wide the text is.
+    natural := Text { x: 0; visible: false; text: root.text; font-size: Theme.font; accessible-role: none; }
+    tip := TipWait {
+        hovered: root.over && root.mouse >= root.absolute-position.x && root.mouse < root.absolute-position.x + root.width
+            && (root.all != root.text || natural.preferred-width > root.width + 0.5px);
+        label: root.all;
+        width: 100%;
+        height: 100%;
+    }
+}
+
 component Row inherits Rectangle {
     in property <PluginRow> item;
     in property <bool> marked;      // the keyboard is on it
@@ -188,7 +210,13 @@ component Row inherits Rectangle {
         border-radius: Theme.radius;
         background: root.item.selected ? Theme.line : touch.has-hover ? Theme.row-hover : transparent;
         touch := TouchArea {
+            property <length> mouse: self.absolute-position.x + self.mouse-x;
+            property <bool> on-moving: self.has-hover && self.mouse-x >= Columns.fixed;
             pointer-event(e) => {
+                name.pointer(e);
+                vendor.pointer(e);
+                category.pointer(e);
+                version.pointer(e);
                 if (e.kind == PointerEventKind.down) {
                     root.ctrl = e.modifiers.control;
                     root.shift = e.modifiers.shift;
@@ -216,17 +244,19 @@ component Row inherits Rectangle {
                     toggled => { Api.toggle(root.item.path); }
                 }
             }
-            Label {
+            name := Cell {
                 width: Columns.name;
                 text: root.item.name;
                 color: root.item.enabled ? Theme.text : Theme.dim;
+                over: touch.has-hover;
+                mouse: touch.mouse;
             }
         }
         Moving {
-            Label { width: Columns.vendor; text: root.item.vendor; color: Theme.dim; }
-            Label { width: Columns.category; text: root.item.category; color: Theme.dim; }
+            vendor := Cell { width: Columns.vendor; text: root.item.vendor; over: touch.on-moving; mouse: touch.mouse; }
+            category := Cell { width: Columns.category; text: root.item.category; over: touch.on-moving; mouse: touch.mouse; }
             if Api.many-formats: Label { width: Columns.format; text: root.item.format; color: Theme.dim; }
-            Label { width: Columns.version; text: root.item.version; color: Theme.dim; }
+            version := Cell { width: Columns.version; text: root.item.version; all: root.item.version-all; over: touch.on-moving; mouse: touch.mouse; }
             Label { width: Columns.vst; text: root.item.vst; color: Theme.dim; }
             HorizontalLayout {
                 horizontal-stretch: 1;
@@ -594,6 +624,8 @@ export component PluginsPage inherits Rectangle {
                                 horizontal-scrollbar-policy: always-off;
                                 content-width: Columns.list + Columns.hidden;
                                 content-x <=> Columns.scrolled;
+                                property <length> place: self.content-y;
+                                changed place => { Tip.hide(); }    // what it belongs to has moved
                                 property <length> hidden: Columns.hidden;
                                 // Follows when the columns get narrower or the list gets wider.
                                 changed hidden => { self.content-x = Columns.offset; }
