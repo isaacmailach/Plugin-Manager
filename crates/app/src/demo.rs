@@ -124,6 +124,9 @@ fn add_many(s: &mut State) {
         if i % 3 == 0 {
             p.meta.vendor = Field::new(makers[i / 3 % makers.len()], Source::FileDetails);
         }
+        if i % 11 == 0 {
+            p.meta.vendor = Field::new(&format!("Studio {}", i / 11 % 25 + 1), Source::FileDetails);
+        }
         if i % 4 == 0 {
             p.meta.version = Field::new("1.2.1.14 (c3a5fb8a34)", Source::FileDetails);
         }
