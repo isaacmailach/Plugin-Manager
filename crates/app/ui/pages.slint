@@ -101,7 +101,7 @@ export component IssuesPage inherits Page {
 
         if Api.locked-plugins.length > 0: RepairGroup {
             title: Api.locked-plugins.length == 1 ? "1 locked plugin" : Api.locked-plugins.length + " locked plugins";
-            note: "They only work for some Windows accounts, or only when your DAW runs as administrator.";
+            note: "They only work for some accounts, or when your DAW runs as administrator.";
             items: Api.locked-plugins;
             one: "Repair";
             all: "Repair all";

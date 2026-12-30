@@ -390,6 +390,7 @@ export component Heading inherits HorizontalLayout {
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
+        spacing: Theme.rows;
         Paragraph { text: root.title; color: Theme.heading; }
         if root.note != "": Paragraph { text: root.note; }
     }
