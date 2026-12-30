@@ -75,14 +75,14 @@ pub fn op_name(op: &Op) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// "Keep version 2.1 (enabled), remove version 2.0 (disabled)", for choosing between two
-/// copies. If the kept one also changes sides: "Disable version 2.1, remove …".
+/// "Keep 2.1 (enabled), remove 2.0 (disabled)", for choosing between two copies. If the kept
+/// one also changes sides: "Disable 2.1, remove …".
 pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
     let say = |p: &Plugin, note: &str| {
         let state = if p.enabled { "enabled" } else { "disabled" };
         match text(&p.meta.version) {
             v if v.is_empty() => format!("the {state} copy"),
-            v => format!("version {v} ({state}{note})"),
+            v => format!("{v} ({state}{note})"),
         }
     };
     let a = text(&kept.meta.version);
@@ -91,7 +91,7 @@ pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
         (false, _) => format!("Keep {}", say(kept, "")),
         (true, blank) => {
             let verb = if kept.enabled { "Disable" } else { "Enable" };
-            let what = if blank { say(kept, "") } else { format!("version {a}") };
+            let what = if blank { say(kept, "") } else { a };
             format!("{verb} {what}")
         }
     };
@@ -120,20 +120,8 @@ pub fn resolving(s: &State) -> Vec<AskItem> {
         .into_iter()
         .map(|(kept, removed)| {
             let mut item = keeping(kept, removed, false);
-            // One line each, so the dialog keeps its size when the choice changes.
-            if s.keep == Keep::Newer {
-                let version = |p: &Plugin| match text(&p.meta.version) {
-                    v if v.is_empty() => String::new(),
-                    v => format!(" ({v})"),
-                };
-                let why = match compare_versions(kept, removed) {
-                    None => "Version unknown".to_string(),
-                    Some(Ordering::Equal) => format!("Same version{}", version(kept)),
-                    Some(_) => return item,
-                };
-                let other = if why.starts_with("Same") { String::new() } else { version(removed) };
-                item.detail =
-                    format!("{why}, so keep the enabled copy and remove the disabled copy{other}").into();
+            if s.keep == Keep::Newer && compare_versions(kept, removed) == Some(Ordering::Equal) {
+                item.detail = format!("Same version ({}), keep the enabled copy", text(&kept.meta.version)).into();
             }
             item
         })
@@ -231,14 +219,17 @@ fn group(s: &State) -> Group {
     }
 }
 
-/// "Locked, duplicate, 32-bit", or whichever of those apply.
+/// What follows "Locked" in the Status column, or stands there alone: "Duplicate, 32-bit", or
+/// whichever of those apply.
 fn status(s: &State, p: &Plugin) -> String {
     let notes = [
-        (p.perm.needs_repair(), "locked"),
         (s.copies.contains_key(&p.path), "duplicate"),
         (is_32bit_folder(&p.root), "32-bit"),
     ];
     let text = notes.iter().filter(|n| n.0).map(|n| n.1).collect::<Vec<_>>().join(", ");
+    if p.perm.needs_repair() && !text.is_empty() {
+        return format!(", {text}");
+    }
     let mut letters = text.chars();
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
@@ -260,8 +251,8 @@ pub fn refresh(api: &Api, s: &State) {
                 format: p.format.short_label().into(),
                 enabled: s.will_be_enabled(p),
                 changed,
+                locked: p.perm.needs_repair(),
                 status: status(s, p).into(),
-                problem: p.perm.needs_repair() || s.copies.contains_key(&p.path),
                 selected: s.selection.contains(&p.path),
             }
         })
@@ -312,7 +303,7 @@ pub fn refresh(api: &Api, s: &State) {
     if let Some(m) = update_model(api.get_status_counts(), statuses) {
         api.set_status_counts(m);
     }
-    api.set_resolvable(if s.status == 4 { s.shown_pairs().len() as i32 } else { 0 });
+    api.set_duplicated(s.duplicated().len() as i32);
 
     let row = |p: &Plugin, detail: &str| RepairRow {
         path: p.path.to_string_lossy().as_ref().into(),
@@ -410,14 +401,14 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
         .map(|f| {
             let found = s.plugins.iter().filter(|p| p.root == f.path && p.format == format).count();
             let kind = match f.kind {
-                FolderKind::Shared => "Shared by every account",
-                FolderKind::PerUser => "Only for your account",
+                FolderKind::Shared => "All accounts",
+                FolderKind::PerUser => "Your account",
                 FolderKind::Custom => "Added by you",
             };
             let state = if f.path.is_dir() || found > 0 {
                 count(found, "plugin", "plugins")
             } else {
-                "folder does not exist".into()
+                "folder missing".into()
             };
             FolderRow {
                 path: f.path.to_string_lossy().as_ref().into(),
@@ -509,12 +500,9 @@ mod tests {
         };
         let (on, off) = (add(true, "3.10"), add(false, "3.9"));
         let say = |a, b, switching| keeping(a, b, switching).detail.to_string();
-        assert_eq!(say(&on, &off, true), "Disable version 3.10, remove version 3.9 (disabled)");
-        assert_eq!(
-            say(&off, &on, false),
-            "Keep version 3.9 (disabled), remove version 3.10 (enabled, newer)"
-        );
-        assert_eq!(say(&add(false, ""), &on, true), "Enable the disabled copy, remove version 3.10 (enabled)");
+        assert_eq!(say(&on, &off, true), "Disable 3.10, remove 3.9 (disabled)");
+        assert_eq!(say(&off, &on, false), "Keep 3.9 (disabled), remove 3.10 (enabled, newer)");
+        assert_eq!(say(&add(false, ""), &on, true), "Enable the disabled copy, remove 3.10 (enabled)");
     }
 
     #[test]

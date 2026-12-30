@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Scroll, Heading } from "controls.slint";
+import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Divider, Rule, Scroll, Heading } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits Scroll {
@@ -42,55 +42,82 @@ component RepairGroup inherits VerticalLayout {
             BoxRow {
                 title: item.name;
                 detail: item.detail;
+                buttons: true;
                 TextButton { text: root.one; clicked => { Api.repair(item.path); } }
             }
         }
     }
 }
 
-export component PermissionsPage inherits Page {
-    intro: "Finds plugins that only work for one Windows account, or only when your DAW runs as administrator.";
+// A part of a page, under a larger title.
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: Theme.between;
+    Paragraph { text: root.title; size: Theme.font-title; color: Theme.heading; }
+    VerticalLayout {
+        spacing: Theme.sections;
+        @children
+    }
+}
 
-    if !Api.permissions-supported: Paragraph { text: "Permission checks are only needed on Windows."; }
+export component IssuesPage inherits Page {
+    callback show-duplicates();
 
-    if Api.issues.length > 0: VerticalLayout {
-        spacing: Theme.rows;
-        Heading {
-            title: Api.issues.length == 1 ? "1 plugin folder needs attention" : Api.issues.length + " plugin folders need attention";
-        }
-        Box {
-            for issue[i] in Api.issues: VerticalLayout {
-                spacing: Theme.gap;
-                if i > 0: Rule { }
+    if Api.attention == 0 && Api.duplicated == 0: Heading {
+        title: "No issues found";
+        note: Api.permissions-supported ? "Every plugin works for every account on this PC, and none has a duplicate." : "No plugin has a duplicate.";
+    }
+
+    // First, because it's only one line and the lists below can be long.
+    if Api.duplicated > 0: Section {
+        title: "Duplicates";
+        VerticalLayout {
+            spacing: Theme.rows;
+            Paragraph { text: "These plugins have an enabled and a disabled copy."; }
+            Box {
                 BoxRow {
-                    title: issue.path;
-                    detail: issue.summary;
-                    if issue.fixable: TextButton { text: "Repair"; clicked => { Api.fix-folder(issue.path); } }
+                    title: Api.duplicated == 1 ? "1 plugin" : Api.duplicated + " plugins";
+                    buttons: true;
+                    TextButton { text: "Show"; clicked => { root.show-duplicates(); } }
+                    TextButton { text: "Resolve"; clicked => { Api.resolve-duplicates(); } }
                 }
             }
         }
     }
 
-    if Api.permissions-supported: RepairGroup {
-        title: Api.locked-plugins.length == 0 ? "No locked plugins"
-            : Api.locked-plugins.length == 1 ? "1 locked plugin"
-            : Api.locked-plugins.length + " locked plugins";
-        note: Api.locked-plugins.length == 0 ? "Every plugin works for every account on this PC." : "Some accounts cannot use these plugins.";
-        items: Api.locked-plugins;
-        one: "Repair";
-        all: "Repair all";
-        primary: true;
-        run-all => { Api.repair-all(true); }
-    }
+    if Api.attention > 0 || Api.custom-plugins.length > 0: Section {
+        title: "Permissions";
+        for issue in Api.issues: VerticalLayout {
+            spacing: Theme.rows;
+            Heading { title: "Plugin folder needs attention"; note: issue.summary; }
+            Box {
+                BoxRow {
+                    title: issue.path;
+                    buttons: issue.fixable;
+                    if issue.fixable: TextButton { text: "Repair"; clicked => { Api.fix-folder(issue.path); } }
+                }
+            }
+        }
 
-    if Api.custom-plugins.length > 0: RepairGroup {
-        title: Api.custom-plugins.length == 1 ? "1 plugin with its own permissions"
-            : Api.custom-plugins.length + " plugins with their own permissions";
-        note: "They work for every account, so resetting them is optional.";
-        items: Api.custom-plugins;
-        one: "Reset";
-        all: "Reset all";
-        run-all => { Api.repair-all(false); }
+        if Api.locked-plugins.length > 0: RepairGroup {
+            title: Api.locked-plugins.length == 1 ? "1 locked plugin" : Api.locked-plugins.length + " locked plugins";
+            note: "They only work for some accounts, or when your DAW runs as administrator.";
+            items: Api.locked-plugins;
+            one: "Repair";
+            all: "Repair all";
+            primary: true;
+            run-all => { Api.repair-all(true); }
+        }
+
+        if Api.custom-plugins.length > 0: RepairGroup {
+            title: Api.custom-plugins.length == 1 ? "1 plugin with its own permissions"
+                : Api.custom-plugins.length + " plugins with their own permissions";
+            note: "They work for every account, so resetting them is optional.";
+            items: Api.custom-plugins;
+            one: "Reset";
+            all: "Reset all";
+            run-all => { Api.repair-all(false); }
+        }
     }
 }
 
@@ -115,6 +142,7 @@ component HistoryLine inherits HorizontalLayout {
             color: root.item.undone ? Theme.dim : Theme.text;
         }
         if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
+        if root.item.can-undo: Divider { }
         if root.item.can-undo: TextButton {
             text: "Undo";
             clicked => { Api.undo(root.item.index); }

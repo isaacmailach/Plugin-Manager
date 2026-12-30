@@ -15,7 +15,7 @@ global Columns {
     out property <length> format: 68px;
     out property <length> version: 76px;
     out property <length> vst: 52px;
-    out property <length> status-least: 112px;
+    out property <length> status-least: 128px; // fits "Locked, duplicate"
 
     // Measured from the window, because measuring the list itself would be circular.
     in-out property <length> window;
@@ -213,7 +213,12 @@ component Row inherits Rectangle {
             if Api.many-formats: Label { width: Columns.format; text: root.item.format; color: Theme.dim; }
             Label { width: Columns.version; text: root.item.version; color: Theme.dim; }
             Label { width: Columns.vst; text: root.item.vst; color: Theme.dim; }
-            Label { horizontal-stretch: 1; text: root.item.status; color: root.item.problem ? Theme.warn : Theme.dim; }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                // Only what needs fixing is in the color for problems.
+                if root.item.locked: Label { text: "Locked"; overflow: clip; color: Theme.warn; }
+                Label { horizontal-stretch: 1; text: root.item.status; color: Theme.dim; }
+            }
         }
     }
 }
@@ -277,23 +282,21 @@ component Line inherits VerticalLayout {
     }
 }
 
-// Something to fix, with the button that fixes it.
-component Problem inherits Box {
+// Something to look at, with the button that settles it.
+component Problem inherits VerticalLayout {
     in property <string> title;
     in property <string> text;
     in property <string> action;
+    in property <color> title-color: Theme.text;
     callback clicked;
+    spacing: Theme.rows;
     VerticalLayout {
-        padding: Theme.margin;
-        padding-top: Theme.leading;
-        padding-bottom: Theme.leading;
-        Paragraph { text: root.title; color: Theme.warn; }
+        Paragraph { text: root.title; color: root.title-color; }
         Paragraph { text: root.text; }
     }
-    Rule { }
     HorizontalLayout {
         alignment: start;
-        TextButton { text: root.action; clicked => { root.clicked(); } }
+        Group { TextButton { text: root.action; clicked => { root.clicked(); } } }
     }
 }
 
@@ -303,6 +306,7 @@ component DetailsPanel inherits Panel {
     folder: Api.details.path;
     if Api.details.problem != "": Problem {
         title: "Locked";
+        title-color: Theme.warn;
         text: Api.details.problem;
         action: "Repair";
         clicked => { Api.repair(Api.details.path); }
@@ -381,11 +385,12 @@ export component PluginsPage inherits Rectangle {
     in property <string> notice;
     property <bool> filtered: search.text != "" || status.active || Api.format-index != 0 || vendor.active;
 
-    function clear-filters() {
+    // Sets the first filter, and clears the others and the search.
+    public function show-only(choice: int) {
         search.text = "";
-        status.current-index = 0;
+        status.current-index = choice;
         Api.format-index = 0;
-        Api.filter("", 0);
+        Api.filter("", choice);
         Api.filter-format(0);
         Api.pick-vendor(0, "");
         list-keys.focus();
@@ -538,7 +543,7 @@ export component PluginsPage inherits Rectangle {
                             }
                             if root.filtered && !Api.nothing-installed: HorizontalLayout {
                                 alignment: center;
-                                Group { TextButton { text: "Clear filters"; clicked => { root.clear-filters(); } } }
+                                Group { TextButton { text: "Clear filters"; clicked => { root.show-only(0); } } }
                             }
                         }
                     }

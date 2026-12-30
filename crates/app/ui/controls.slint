@@ -349,27 +349,33 @@ export component Rule inherits Rectangle {
     background: Theme.line;
 }
 
-// A line in a box: a name, an explanation below it, and buttons on the right.
+// A line in a box: a name, a few words about it, and buttons on the right. It only gets higher when they don't fit.
 export component BoxRow inherits HorizontalLayout {
     in property <string> title;
     in property <string> detail;
-    in property <color> color: Theme.text;
-    // Keeps the height of a line without buttons.
-    Rectangle { width: 0; min-height: Theme.control; }
+    in property <bool> buttons;     // has some, so there's a line before them
+    padding-left: Theme.margin;
+    spacing: Theme.gap;
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
-        padding: Theme.margin;
-        padding-top: Theme.leading;
-        padding-bottom: Theme.leading;
-        Paragraph { text: root.title; color: root.color; }
-        if root.detail != "": Paragraph { text: root.detail; }
+        Paragraph { text: root.title; color: Theme.text; }
     }
+    if root.detail != "": VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        padding-left: Theme.margin;
+        // Without buttons it ends where their text would.
+        padding-right: root.buttons ? Theme.margin : Theme.margin - Theme.gap;
+        Paragraph { text: root.detail; }
+    }
+    if root.buttons: Divider { }
     VerticalLayout {
         horizontal-stretch: 0;
         alignment: center;
         HorizontalLayout {
-            padding-left: Theme.gap;
+            // Keeps the height of a line without buttons.
+            min-height: Theme.control;
             spacing: Theme.gap;
             @children
         }
@@ -384,6 +390,7 @@ export component Heading inherits HorizontalLayout {
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
+        spacing: Theme.rows;
         Paragraph { text: root.title; color: Theme.heading; }
         if root.note != "": Paragraph { text: root.note; }
     }

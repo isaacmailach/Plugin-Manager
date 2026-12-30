@@ -158,17 +158,10 @@ impl State {
         chosen.into_iter().filter(lone).collect()
     }
 
-    /// The enabled copy of each pair with a copy on show.
-    pub fn shown_pairs(&self) -> Vec<PathBuf> {
-        let on = |p: &&Plugin| if p.enabled { Some(p.path.clone()) } else { self.copies.get(&p.path).cloned() };
-        let mut seen = HashSet::new();
-        let shown = self.visible();
-        shown
-            .iter()
-            .filter(|p| self.copies.contains_key(&p.path))
-            .filter_map(on)
-            .filter(|path| seen.insert(path.clone()))
-            .collect()
+    /// The enabled copy of each plugin that also has a disabled one.
+    pub fn duplicated(&self) -> Vec<PathBuf> {
+        let twice = self.plugins.iter().filter(|p| p.enabled && self.copies.contains_key(&p.path));
+        twice.map(|p| p.path.clone()).collect()
     }
 
     /// The copies that stay, and those that go, with the current choice.
@@ -505,11 +498,11 @@ impl Ctx {
         self.confirm(&title, items, &body, if applying { "Apply changes" } else { "Remove" }).await
     }
 
-    /// Lets the user choose which copy of every pair on show to keep, then removes the others.
+    /// Lets the user choose which copy of every duplicated plugin to keep, then removes the others.
     async fn resolve(&self) {
         let count = {
             let mut s = self.state.borrow_mut();
-            s.resolving = s.shown_pairs();
+            s.resolving = s.duplicated();
             s.keep = Keep::Newer;
             s.resolving.len()
         };
@@ -1150,7 +1143,7 @@ mod tests {
     #[test]
     fn duplicates_are_resolved_by_the_choice() {
         let (mut s, on, off) = state();
-        s.resolving = s.shown_pairs();
+        s.resolving = s.duplicated();
         assert_eq!(s.resolving, [on.clone()], "one pair, listed once");
         let mut kept = |keep, a: &str, b: &str| {
             for (i, v) in [(0, a), (1, b)] {
@@ -1167,9 +1160,9 @@ mod tests {
         }
         assert_eq!(kept(Keep::Enabled, "1.0", "2.0"), on);
         assert_eq!(kept(Keep::Disabled, "2.0", "1.0"), off);
-        // A pair hidden by a search is left alone.
+        // Whatever is searched for, all of them count.
         s.search = "B".into();
-        assert!(s.shown_pairs().is_empty());
+        assert_eq!(s.duplicated(), [on]);
     }
 
     #[test]
