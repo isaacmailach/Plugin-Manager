@@ -25,6 +25,8 @@ pub struct State {
     pub settings: Settings,
     pub history: Vec<HistoryEntry>,
     pub plugins: Vec<Plugin>,
+    /// Whether a scan has finished, so an empty list means there's nothing.
+    pub scanned: bool,
     pub issues: Vec<FolderIssue>,
     /// For plugins with an enabled and a disabled copy, where the other one is.
     pub copies: HashMap<PathBuf, PathBuf>,
@@ -85,6 +87,7 @@ impl State {
             history: store.history(),
             store,
             plugins: Vec::new(),
+            scanned: false,
             issues: Vec::new(),
             copies: HashMap::new(),
             resolving: Vec::new(),
@@ -128,6 +131,7 @@ impl State {
 
     fn take_scan(&mut self, result: ScanResult) {
         self.plugins = result.plugins;
+        self.scanned = true;
         self.issues = result.folder_issues;
         self.copies = scan::copies(&self.plugins);
         let known: HashSet<&PathBuf> = self.plugins.iter().map(|p| &p.path).collect();

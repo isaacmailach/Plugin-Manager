@@ -85,7 +85,8 @@ export component App inherits Window {
                         Choice { text: "Plugins"; chosen: root.page == 0; clicked => { root.page = 0; } }
                         Choice {
                             text: "Issues";
-                            badge: Api.attention;
+                            // Duplicates aren't counted, but it shouldn't say 0 when the page lists some.
+                            badge: Api.attention == 0 && Api.duplicated > 0 ? -1 : Api.attention;
                             chosen: root.page == 1;
                             clicked => { root.page = 1; }
                         }

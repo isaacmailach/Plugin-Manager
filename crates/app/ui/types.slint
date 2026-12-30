@@ -125,7 +125,7 @@ export global Api {
 
     in property <bool> permissions-supported; // true on Windows
     in property <bool> include-32bit;
-    in property <int> attention;        // problems with permissions; duplicates may be intended
+    in property <int> attention: -1;    // problems with permissions, or -1 before the first scan; duplicates may be intended
     in property <int> duplicated;       // plugins with an enabled and a disabled copy
     in property <[IssueRow]> issues;
     in property <[RepairRow]> locked-plugins;

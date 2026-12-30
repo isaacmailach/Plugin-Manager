@@ -30,6 +30,7 @@ fn value(flag: &str) -> Option<String> {
 
 pub fn fill(s: &mut State) {
     s.permissions_supported = true;
+    s.scanned = requested() != Some(4);
     s.available = vec![Format::Vst3, Format::Clap, Format::Aax, Format::Lv2];
     s.settings.formats = Some(vec![Format::Vst3, Format::Clap, Format::Aax]);
     if requested() == Some(4) {

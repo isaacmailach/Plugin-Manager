@@ -321,7 +321,7 @@ pub fn refresh(api: &Api, s: &State) {
     }
     api.set_permissions_supported(s.permissions_supported);
     api.set_include_32bit(s.settings.include_32bit);
-    api.set_attention((locked.len() + s.issues.len()) as i32);
+    api.set_attention(if s.scanned { (locked.len() + s.issues.len()) as i32 } else { -1 });
     api.set_locked_plugins(model(locked));
     api.set_custom_plugins(model(custom));
     api.set_issues(model(
