@@ -1,6 +1,7 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
 //! `cargo run -- --demo` (add a page number, 0 to 2, to open that page, 3 for Settings, or 4 for
-//! the first-start screen). Add `--many` for a big library with long names and missing details.
+//! the first-start screen). Add `--many` for a big library with long names and missing details,
+//! and `--notice` with a text to show it as a notice.
 
 use crate::app::{Choice, State};
 use pm_core::store::HistoryEntry;
@@ -11,6 +12,10 @@ pub fn requested() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
     let at = args.iter().position(|a| a == "--demo")?;
     Some(args.get(at + 1).and_then(|p| p.parse().ok()).unwrap_or(0))
+}
+
+pub fn notice() -> Option<String> {
+    std::env::args().skip_while(|a| a != "--notice").nth(1)
 }
 
 pub fn fill(s: &mut State) {

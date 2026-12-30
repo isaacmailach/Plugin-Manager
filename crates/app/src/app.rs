@@ -1047,6 +1047,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
         crate::demo::fill(&mut ctx.state.borrow_mut());
         ctx.refresh();
         ui.set_page(page % 3);
+        if let Some(text) = crate::demo::notice() {
+            ctx.say(text, false);
+        }
         ui.set_settings(page == 3);
         if std::env::args().any(|a| a == "--dark") {
             ui.invoke_use_dark();

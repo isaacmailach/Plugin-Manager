@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Group, Box, Divider, Rule, Toggle, SearchField, Scroll, ScrollBar, Notice } from "controls.slint";
 import { Api, PluginRow, ColumnWidths } from "types.slint";
 import { Dropdown, VendorPicker } from "menus.slint";
 
@@ -363,9 +363,33 @@ component GroupPanel inherits Panel {
     Paragraph { text: Api.group.names; color: Theme.text; }
 }
 
+// What just happened, on its own line at the bottom of the window.
+export component NoticeLine inherits HorizontalLayout {
+    padding-left: Theme.edge + Theme.inset;
+    padding-right: Theme.edge + Theme.frame;
+    padding-top: Theme.between;
+    Notice {
+        text: Api.message;
+        bad: Api.message-bad;
+        dismissed => { Api.message = ""; }
+    }
+}
+
 export component PluginsPage inherits Rectangle {
     in-out property <length> available <=> Columns.window;
     in property <length> bottom;        // of the window
+    in property <string> notice;
+    property <bool> filtered: search.text != "" || status.active || Api.format-index != 0 || vendor.active;
+
+    function clear-filters() {
+        search.text = "";
+        status.current-index = 0;
+        Api.format-index = 0;
+        Api.filter("", 0);
+        Api.filter-format(0);
+        Api.pick-vendor(0, "");
+        list-keys.focus();
+    }
 
     VerticalLayout {
         Rectangle {
@@ -413,7 +437,7 @@ export component PluginsPage inherits Rectangle {
                                     selected => { Api.filter-format(self.current-index); }
                                 }
                                 if Api.many-formats: Divider { }
-                                VendorPicker { bottom: root.bottom; }
+                                vendor := VendorPicker { bottom: root.bottom; }
                             }
                         }
                     }
@@ -499,14 +523,22 @@ export component PluginsPage inherits Rectangle {
                             content: list.content-width;
                             position <=> list.content-x;
                         }
-                        if Api.plugins.length == 0 && Api.busy == "": Label {
+                        if Api.plugins.length == 0 && Api.busy == "": VerticalLayout {
                             width: 100%;
                             height: 100%;
-                            text: Api.nothing-installed
-                                ? "No plugins found. If they are in another folder, add it in Settings."
-                                : "No plugins match. Try another search or filter.";
-                            color: Theme.dim;
-                            align: center;
+                            alignment: center;
+                            spacing: Theme.between;
+                            Label {
+                                text: Api.nothing-installed
+                                    ? "No plugins found. If they are in another folder, add it in Settings."
+                                    : "No plugins match. Try another search or filter.";
+                                color: Theme.dim;
+                                align: center;
+                            }
+                            if root.filtered && !Api.nothing-installed: HorizontalLayout {
+                                alignment: center;
+                                Group { TextButton { text: "Clear filters"; clicked => { root.clear-filters(); } } }
+                            }
                         }
                     }
                 }
@@ -514,32 +546,57 @@ export component PluginsPage inherits Rectangle {
                 if Api.group.count > 1: GroupPanel { }
             }
         }
-        Rectangle {
-            height: Theme.bar;
+        bar := Rectangle {
+            vertical-stretch: 0;
             background: Theme.panel;
-            HorizontalLayout {
-                padding: (Theme.bar - Theme.group) / 2;
-                // In line with the text in the list.
-                padding-left: Theme.edge + Theme.inset;
-                padding-right: Theme.edge;
-                spacing: Theme.between;
-                Label {
-                    horizontal-stretch: 1;
-                    text: Api.summary;
-                    color: Theme.dim;
-                }
-                if Api.pending > 0: Group {
-                    HorizontalLayout {
-                        padding-left: Theme.margin;
-                        padding-right: Theme.margin;
-                        Label { text: Api.pending-text; overflow: clip; }
+            // A notice shares the line with the count, or goes above it when there isn't enough room. Either way
+            // the list stays where it is.
+            property <bool> shared: root.available >= 2 * Theme.edge + Theme.inset + 4 * Theme.between
+                + count.preferred-width + message.preferred-width + pending.preferred-width;
+            message := Notice {
+                x: 0;
+                y: 0;
+                visible: false;
+                text: root.notice;
+            }
+            VerticalLayout {
+                if root.notice != "" && !bar.shared: NoticeLine { }
+                HorizontalLayout {
+                    height: Theme.bar;
+                    padding: (Theme.bar - Theme.group) / 2;
+                    // In line with the text in the list.
+                    padding-left: Theme.edge + Theme.inset;
+                    padding-right: Theme.edge;
+                    spacing: Theme.between;
+                    count := Label {
+                        horizontal-stretch: 1;
+                        text: Api.summary;
+                        color: Theme.dim;
                     }
-                    Divider { }
-                    TextButton { text: "Discard"; clicked => {
-                        Api.discard();
-                        list-keys.focus();
-                    } }
-                    AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
+                    if root.notice != "" && bar.shared: Notice {
+                        horizontal-stretch: 0;
+                        width: self.preferred-width;
+                        padding-right: Api.pending > 0 ? 0px : Theme.frame;
+                        text: root.notice;
+                        bad: Api.message-bad;
+                        dismissed => { Api.message = ""; }
+                    }
+                    pending := HorizontalLayout {
+                        horizontal-stretch: 0;
+                        if Api.pending > 0: Group {
+                            HorizontalLayout {
+                                padding-left: Theme.margin;
+                                padding-right: Theme.margin;
+                                Label { text: Api.pending-text; overflow: clip; }
+                            }
+                            Divider { }
+                            TextButton { text: "Discard"; clicked => {
+                                Api.discard();
+                                list-keys.focus();
+                            } }
+                            AccentButton { text: "Apply changes"; clicked => { Api.apply(); } }
+                        }
+                    }
                 }
             }
         }

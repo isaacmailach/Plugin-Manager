@@ -26,17 +26,6 @@ export component Settings inherits Dialog {
     title: "Settings";
     // The same height whatever is switched on, so the switches stay where they are.
     fixed-height: 640px;
-    // The window's own message is hidden behind this.
-    if Api.message != "": Notice {
-        // In line with the close button above.
-        padding-right: Theme.frame;
-        text: Api.message;
-        bad: Api.message-bad;
-        dismissed => {
-            Api.message = "";
-            root.refocus();
-        }
-    }
     area := Rectangle {
         vertical-stretch: 1;
         Scroll {
@@ -44,7 +33,7 @@ export component Settings inherits Dialog {
             y: 0;
             // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.
             width: parent.width + Theme.dialog-margin - 1px;
-            height: parent.height + Theme.dialog-margin - 1px;
+            height: parent.height + (Api.message == "" ? Theme.dialog-margin - 1px : Theme.between);
             VerticalLayout {
                 x: 0;
                 width: area.width;
@@ -110,6 +99,18 @@ export component Settings inherits Dialog {
                     Label { text: "Version " + Api.version; color: Theme.dim; }
                 }
             }
+        }
+    }
+    // Below the settings, so they stay where they are. The window's own notice is hidden behind this.
+    if Api.message != "": Rule { }
+    if Api.message != "": Notice {
+        // In line with the close button above.
+        padding-right: Theme.frame;
+        text: Api.message;
+        bad: Api.message-bad;
+        dismissed => {
+            Api.message = "";
+            root.refocus();
         }
     }
 }

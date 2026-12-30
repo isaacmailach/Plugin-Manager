@@ -213,11 +213,12 @@ export component Choice inherits Press {
     }
 }
 
-// Opens a menu.
+// Opens a menu. In the accent color while it's on another choice than the first, which shows everything.
 export component MenuButton inherits Press {
     in property <string> text;
     in property <string> name;
     in property <[string]> widest;      // it's as wide as the longest of these, so it never changes width
+    out property <bool> active: text != widest[0];
     label: name;
     opens-down: true;
     accessible-role: combobox;
@@ -228,7 +229,7 @@ export component MenuButton inherits Press {
         spacing: Theme.between;
         VerticalLayout {
             horizontal-stretch: 1;
-            Label { vertical-stretch: 1; text: root.text; }
+            Label { vertical-stretch: 1; text: root.text; color: root.active ? Theme.accent : Theme.text; }
             for option in root.widest: Text {
                 height: 0;
                 opacity: 0;
@@ -238,7 +239,7 @@ export component MenuButton inherits Press {
                 accessible-role: none;
             }
         }
-        Icon { glyph: Icons.chevron-down; color: root.lit ? Theme.text : Theme.dim; }
+        Icon { glyph: Icons.chevron-down; color: root.active ? Theme.accent : root.lit ? Theme.text : Theme.dim; }
     }
 }
 
