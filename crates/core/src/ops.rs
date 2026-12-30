@@ -21,6 +21,9 @@ pub enum Op {
     Restore { root: PathBuf, path: PathBuf, kept: PathBuf },
     /// All of these in order. If one fails, the earlier ones are reversed.
     Steps(Vec<Op>),
+    /// From a newer version of the app. It's kept in the history as it is, but never carried out.
+    #[serde(untagged)]
+    Unknown(serde_json::Value),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,7 +88,7 @@ impl Op {
     /// remove the user's own access halfway through.
     pub fn always_needs_admin(&self) -> bool {
         match self {
-            Op::Move { .. } | Op::Recycle { .. } | Op::Restore { .. } => false,
+            Op::Move { .. } | Op::Recycle { .. } | Op::Restore { .. } | Op::Unknown(_) => false,
             Op::Steps(steps) => steps.iter().any(Op::always_needs_admin),
             _ => cfg!(windows),
         }
@@ -130,6 +133,7 @@ impl Op {
                     && path.starts_with(&off) != kept.starts_with(&off)
             }
             Op::Steps(_) => true, // each step is checked when its turn comes
+            Op::Unknown(_) => return Err(newer()),
         };
         if ok { Ok(()) } else { Err(bad()) }
     }
@@ -169,8 +173,13 @@ impl Op {
                 Ok(Op::Recycle { root: root.clone(), path: path.clone(), kept: kept.clone() })
             }
             Op::Steps(steps) => run_steps(steps),
+            Op::Unknown(_) => Err(newer()),
         }
     }
+}
+
+fn newer() -> OpError {
+    OpError::new(ErrorKind::Other, "A newer version of Plugin Manager made this change. Update the app to undo it.")
 }
 
 /// Compares file names the way the system does.

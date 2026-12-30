@@ -154,7 +154,7 @@ component HistoryLine inherits HorizontalLayout {
 export component HistoryPage inherits Page {
     VerticalLayout {
         spacing: Theme.rows;
-        Paragraph { text: "Every change made by this app. Undo works backwards from the latest one."; }
+        Paragraph { text: "Every change made by this app. Undo works backwards from the latest change."; }
         if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
         if Api.history.length > 0: Rectangle {
             // Not shown. Each is as wide as the widest text in it, in whatever font is used.

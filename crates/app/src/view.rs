@@ -72,6 +72,7 @@ pub fn op_name(op: &Op) -> String {
         Op::RestorePermissions { root, backups } => backups.first().map_or(root, |b| &b.path),
         Op::Recycle { path, .. } | Op::Restore { path, .. } => path,
         Op::Steps(steps) => return steps.first().map(op_name).unwrap_or_default(),
+        Op::Unknown(_) => return "Unknown change".into(),
     };
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
