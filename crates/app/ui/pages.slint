@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Divider, Scroll, Heading } from "controls.slint";
+import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Scroll, Heading } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits Scroll {
@@ -94,39 +94,30 @@ export component PermissionsPage inherits Page {
     }
 }
 
-// The change, whether it can be or was undone, and when it was made. Dates start and times end at the
-// same place on every line.
+// When a change was made, what it was, and whether it can be or was undone. The columns line up on every line.
 component HistoryLine inherits HorizontalLayout {
     in property <HistoryRow> item;
     in property <length> date-width;
     in property <length> time-width;
     height: Theme.control;
     padding-left: Theme.margin;
-    padding-right: Theme.margin;
     spacing: Theme.between;
-    Label {
-        horizontal-stretch: 1;
-        text: root.item.label;
-        color: root.item.undone ? Theme.dim : Theme.text;
-    }
+    Label { width: root.date-width; text: root.item.date; overflow: clip; color: Theme.dim; }
+    Label { width: root.time-width; text: root.item.time; overflow: clip; align: right; color: Theme.dim; }
     HorizontalLayout {
-        horizontal-stretch: 0;
-        spacing: Theme.gap;
-        if root.item.undone: HorizontalLayout {
-            // Ends as far from the date as "Undo" does.
-            padding-right: Theme.margin + 1px + Theme.gap;
-            Label { text: "Undone"; overflow: clip; color: Theme.dim; }
+        horizontal-stretch: 1;
+        padding-left: Theme.between;
+        padding-right: root.item.can-undo ? 0px : Theme.margin;     // the button has its own
+        spacing: Theme.between;
+        Label {
+            horizontal-stretch: 1;
+            text: root.item.label;
+            color: root.item.undone ? Theme.dim : Theme.text;
         }
+        if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
         if root.item.can-undo: TextButton {
             text: "Undo";
             clicked => { Api.undo(root.item.index); }
-        }
-        if root.item.can-undo: Divider { }
-        HorizontalLayout {
-            padding-left: Theme.margin;
-            spacing: Theme.between;
-            Label { width: root.date-width; text: root.item.date; overflow: clip; color: Theme.dim; }
-            Label { width: root.time-width; text: root.item.time; overflow: clip; align: right; color: Theme.dim; }
         }
     }
 }

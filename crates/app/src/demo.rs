@@ -82,7 +82,7 @@ pub fn fill(s: &mut State) {
     s.history = [
         (1_772_363_200, "Disabled Old Mill Limiter", false),
         (1_778_324_400, "Repaired permissions for Basin Reverb and Paperclip", false),
-        (1_794_395_200, "Removed the duplicate of Glasswing EQ", false),
+        (1_794_395_200, "Removed the duplicates of Glasswing EQ, Halftone Delay, Marlowe & Finch Vintage Channel Strip and Tape Machine Collection and 24 more", false),
         (1_796_814_660, "Disabled Quarry Bass", true),
         (1_798_402_800, "Enabled Moraine", true),
     ]
