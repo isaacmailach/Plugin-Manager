@@ -427,7 +427,7 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
             let note = match f.kind {
                 FolderKind::Shared => format!("All accounts, {state}"),
                 FolderKind::PerUser => format!("Your account, {state}"),
-                // Its Remove button already says that it was added.
+                // Its remove button already says that it was added.
                 FolderKind::Custom => state.replacen("folder", "Folder", 1),
             };
             FolderRow {

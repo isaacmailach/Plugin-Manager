@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
-import { Label, TextButton, Box, BoxRow, Rule, Scroll, Heading, Toggle, Dialog, Notice } from "controls.slint";
+import { Icons } from "icons.slint";
+import { Label, TextButton, IconButton, Box, BoxRow, Rule, Scroll, Heading, Toggle, Dialog, Notice } from "controls.slint";
 import { Api } from "types.slint";
 
 // A line with a switch in front.
@@ -69,8 +70,11 @@ export component Settings inherits Dialog {
                                         title-end: item.last;
                                         detail: item.note;
                                         buttons: item.removable;
-                                        if item.removable: TextButton {
-                                            text: "Remove";
+                                        // An X, not a trash can: the folder itself stays where it is.
+                                        if item.removable: IconButton {
+                                            icon: Icons.x;
+                                            label: "Remove folder";
+                                            at-right: true;
                                             clicked => {
                                                 Api.remove-folder(format.id, item.path);
                                                 root.refocus();
