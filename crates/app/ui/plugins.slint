@@ -283,23 +283,20 @@ component Line inherits VerticalLayout {
 }
 
 // Something to look at, with the button that settles it.
-component Problem inherits Box {
+component Problem inherits VerticalLayout {
     in property <string> title;
     in property <string> text;
     in property <string> action;
     in property <color> title-color: Theme.text;
     callback clicked;
+    spacing: Theme.rows;
     VerticalLayout {
-        padding: Theme.margin;
-        padding-top: Theme.leading;
-        padding-bottom: Theme.leading;
         Paragraph { text: root.title; color: root.title-color; }
         Paragraph { text: root.text; }
     }
-    Rule { }
     HorizontalLayout {
         alignment: start;
-        TextButton { text: root.action; clicked => { root.clicked(); } }
+        Group { TextButton { text: root.action; clicked => { root.clicked(); } } }
     }
 }
 

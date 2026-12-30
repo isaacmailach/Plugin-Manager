@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Rule, Scroll, Heading } from "controls.slint";
+import { Label, Paragraph, TextButton, AccentButton, Group, Box, BoxRow, Divider, Rule, Scroll, Heading } from "controls.slint";
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits Scroll {
@@ -42,6 +42,7 @@ component RepairGroup inherits VerticalLayout {
             BoxRow {
                 title: item.name;
                 detail: item.detail;
+                buttons: true;
                 TextButton { text: root.one; clicked => { Api.repair(item.path); } }
             }
         }
@@ -70,32 +71,30 @@ export component IssuesPage inherits Page {
     // First, because it's only one line and the lists below can be long.
     if Api.duplicated > 0: Section {
         title: "Duplicates";
-        Box {
-            BoxRow {
-                title: Api.duplicated == 1 ? "1 plugin has a duplicate" : Api.duplicated + " plugins have duplicates";
-                detail: Api.duplicated == 1 ? "It has an enabled and a disabled copy." : "Each has an enabled and a disabled copy.";
-                TextButton { text: "Show"; clicked => { root.show-duplicates(); } }
-                TextButton { text: "Resolve"; clicked => { Api.resolve-duplicates(); } }
+        VerticalLayout {
+            spacing: Theme.rows;
+            Paragraph { text: "These plugins have an enabled and a disabled copy."; }
+            Box {
+                BoxRow {
+                    title: Api.duplicated == 1 ? "1 plugin" : Api.duplicated + " plugins";
+                    buttons: true;
+                    TextButton { text: "Show"; clicked => { root.show-duplicates(); } }
+                    TextButton { text: "Resolve"; clicked => { Api.resolve-duplicates(); } }
+                }
             }
         }
     }
 
     if Api.attention > 0 || Api.custom-plugins.length > 0: Section {
         title: "Permissions";
-        if Api.issues.length > 0: VerticalLayout {
+        for issue in Api.issues: VerticalLayout {
             spacing: Theme.rows;
-            Heading {
-                title: Api.issues.length == 1 ? "1 plugin folder needs attention" : Api.issues.length + " plugin folders need attention";
-            }
+            Heading { title: "Plugin folder needs attention"; note: issue.summary; }
             Box {
-                for issue[i] in Api.issues: VerticalLayout {
-                    spacing: Theme.gap;
-                    if i > 0: Rule { }
-                    BoxRow {
-                        title: issue.path;
-                        detail: issue.summary;
-                        if issue.fixable: TextButton { text: "Repair"; clicked => { Api.fix-folder(issue.path); } }
-                    }
+                BoxRow {
+                    title: issue.path;
+                    buttons: issue.fixable;
+                    if issue.fixable: TextButton { text: "Repair"; clicked => { Api.fix-folder(issue.path); } }
                 }
             }
         }
@@ -143,6 +142,7 @@ component HistoryLine inherits HorizontalLayout {
             color: root.item.undone ? Theme.dim : Theme.text;
         }
         if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
+        if root.item.can-undo: Divider { }
         if root.item.can-undo: TextButton {
             text: "Undo";
             clicked => { Api.undo(root.item.index); }

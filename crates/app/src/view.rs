@@ -413,14 +413,14 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
         .map(|f| {
             let found = s.plugins.iter().filter(|p| p.root == f.path && p.format == format).count();
             let kind = match f.kind {
-                FolderKind::Shared => "Shared by every account",
-                FolderKind::PerUser => "Only for your account",
+                FolderKind::Shared => "All accounts",
+                FolderKind::PerUser => "Your account",
                 FolderKind::Custom => "Added by you",
             };
             let state = if f.path.is_dir() || found > 0 {
                 count(found, "plugin", "plugins")
             } else {
-                "folder does not exist".into()
+                "folder missing".into()
             };
             FolderRow {
                 path: f.path.to_string_lossy().as_ref().into(),

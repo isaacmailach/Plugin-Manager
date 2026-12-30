@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label, Paragraph, AccentButton, Group, Box, BoxRow, Rule, Toggle, Dialog } from "controls.slint";
+import { Label, Paragraph, AccentButton, Group, Box, Rule, Toggle, Dialog } from "controls.slint";
 import { Api } from "types.slint";
 
 // Shown the first time the app starts: which plugin formats to look for.
@@ -28,10 +28,12 @@ export component Welcome inherits Dialog {
                             toggled => { Api.set-format(format.id, !format.on); }
                         }
                     }
-                    BoxRow {
-                        padding-left: Theme.margin;
-                        title: format.name;
-                        detail: format.about + ".";
+                    HorizontalLayout {
+                        height: Theme.control;
+                        padding-left: Theme.between;
+                        spacing: Theme.between;
+                        Label { width: 76px; text: format.name; }
+                        Label { horizontal-stretch: 1; text: format.about + "."; color: Theme.dim; }
                         Label { text: format.found; color: Theme.dim; overflow: clip; }
                     }
                 }

@@ -6,7 +6,7 @@ import { Api } from "types.slint";
 component SwitchRow inherits HorizontalLayout {
     in property <bool> on;
     in property <string> title;
-    in property <string> detail;
+    in property <bool> buttons;
     in property <string> label: title;
     callback toggled();
     padding-left: Theme.margin;
@@ -15,9 +15,9 @@ component SwitchRow inherits HorizontalLayout {
         Toggle { on: root.on; label: root.label; toggled => { root.toggled(); } }
     }
     BoxRow {
-        padding-left: Theme.margin;
+        padding-left: Theme.between;
         title: root.title;
-        detail: root.detail;
+        buttons: root.buttons;
         @children
     }
 }
@@ -51,7 +51,7 @@ export component Settings inherits Dialog {
                         SwitchRow {
                             on: format.on;
                             title: format.name;
-                            detail: format.about + ".";
+                            buttons: format.on;
                             label: "Scan " + format.name;
                             toggled => { Api.set-format(format.id, !format.on); }
                             if format.on: TextButton { text: "Add folder"; clicked => { Api.add-folder(format.id); } }
@@ -67,6 +67,7 @@ export component Settings inherits Dialog {
                                     BoxRow {
                                         title: item.path;
                                         detail: item.note;
+                                        buttons: item.removable;
                                         if item.removable: TextButton {
                                             text: "Remove";
                                             clicked => {
@@ -82,12 +83,14 @@ export component Settings inherits Dialog {
                 }
                 if Api.permissions-supported: VerticalLayout {
                     spacing: Theme.rows;
-                    Heading { title: "32-bit plugins"; }
+                    Heading {
+                        title: "32-bit plugins";
+                        note: "Also scans the folders for 32-bit plugins. Most current DAWs cannot use them.";
+                    }
                     Box {
                         SwitchRow {
                             on: Api.include-32bit;
                             title: "Include 32-bit plugins";
-                            detail: "Also scans the folders for 32-bit plugins. Most current DAWs cannot use them.";
                             toggled => { Api.set-include-32bit(!Api.include-32bit); }
                         }
                     }

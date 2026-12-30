@@ -33,6 +33,7 @@ pub fn fill(s: &mut State) {
     }
     let root = PathBuf::from(r"C:\Program Files\Common Files\VST3");
     let locked = || PermStatus::Locked("Only SYSTEM, Administrators and sam can use it.".into());
+    let unreadable = || PermStatus::Locked("This account is not allowed to open it, so some details are missing.".into());
     let rows = [
         ("Amber Tape", "Northlight Audio", "Fx|Distortion", "2.1.0", "3.7.9", PermStatus::Ok, true),
         ("Basin Reverb", "Northlight Audio", "Fx|Reverb", "1.8.3", "3.7.9", PermStatus::Ok, true),
@@ -41,7 +42,7 @@ pub fn fill(s: &mut State) {
         ("Glasswing EQ", "Tessellate", "Fx|EQ", "3.10.2", "3.7.4", PermStatus::Ok, true),
         ("Halftone Delay", "Tessellate", "Fx|Delay", "2.0.1", "", PermStatus::Custom, true),
         ("Ironwood Drums", "Ferrous", "Instrument|Drum", "5.3.0", "3.7.8", PermStatus::Ok, false),
-        ("lantern_vocal_tune", "Lantern Sound, Inc.", "", "1.0.4", "", locked(), true),
+        ("lantern_vocal_tune", "Lantern Sound, Inc.", "", "1.0.4", "", unreadable(), true),
         ("Moraine", "Northlight Audio", "Fx|Modulation", "1.1.0", "3.7.9", PermStatus::Ok, true),
         ("Old Mill Limiter", "", "", "", "", PermStatus::Ok, false),
         ("Paperclip", "Tessellate", "Fx|Tools", "0.9.7", "3.8.0", PermStatus::Ok, true),
