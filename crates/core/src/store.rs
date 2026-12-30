@@ -4,10 +4,11 @@ use crate::format::Format;
 use crate::metadata::CacheEntry;
 use crate::ops::Op;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::collections::BTreeMap;
-use std::io::Write;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub type MetaCache = BTreeMap<String, CacheEntry>;
 
@@ -58,6 +59,8 @@ pub struct HistoryEntry {
 
 pub struct Store {
     dir: PathBuf,
+    /// Files that exist but could not be read, so they must not be replaced.
+    unread: RefCell<BTreeSet<String>>,
 }
 
 impl Store {
@@ -71,7 +74,7 @@ impl Store {
     }
 
     pub fn at(dir: PathBuf) -> Store {
-        Store { dir }
+        Store { dir, unread: RefCell::default() }
     }
 
     pub fn dir(&self) -> &Path {
@@ -80,8 +83,23 @@ impl Store {
 
     fn load<T: DeserializeOwned + Default>(&self, file: &str) -> T {
         let path = self.dir.join(file);
-        let Ok(text) = std::fs::read_to_string(&path) else { return T::default() };
-        serde_json::from_str(&text).unwrap_or_else(|_| {
+        let mut tries = 0;
+        let bytes = loop {
+            match std::fs::read(&path) {
+                Ok(bytes) => break bytes,
+                Err(e) if e.kind() == ErrorKind::NotFound => return T::default(),
+                // Another program, such as a virus scanner, can have it open for a moment.
+                Err(_) if tries < 3 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(_) => {
+                    self.unread.borrow_mut().insert(file.into());
+                    return T::default();
+                }
+            }
+        };
+        serde_json::from_slice(&bytes).unwrap_or_else(|_| {
             // Keep a damaged file rather than overwriting it on the next save.
             let _ = std::fs::rename(&path, path.with_extension("damaged.json"));
             T::default()
@@ -90,6 +108,9 @@ impl Store {
 
     /// Writes a new file and swaps it in, so a crash can't leave half a file behind.
     fn save<T: Serialize>(&self, file: &str, value: &T) -> Result<(), String> {
+        if self.unread.borrow().contains(file) {
+            return Err(format!("{file} could not be read when the app started, so it was not replaced. Restart the app to try again."));
+        }
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(&self.dir)?;
             let mut tmp = tempfile::NamedTempFile::new_in(&self.dir)?;
@@ -116,7 +137,24 @@ impl Store {
         self.save(CACHE_FILE, v)
     }
     pub fn history(&self) -> Vec<HistoryEntry> {
-        self.load("history.json")
+        // Version 0.4 and older set the history aside as damaged when it has changes they don't
+        // know, such as removed duplicates. It's fine here, so bring it back.
+        let aside = self.dir.join("history.damaged.json");
+        let bytes = std::fs::read(&aside).unwrap_or_default();
+        let old: Vec<HistoryEntry> = serde_json::from_slice(&bytes).unwrap_or_default();
+        let mut all: Vec<HistoryEntry> = self.load("history.json");
+        if old.is_empty() {
+            return all;
+        }
+        let missing: Vec<_> =
+            old.into_iter().filter(|o| !all.iter().any(|h| h.when == o.when && h.label == o.label)).collect();
+        all.splice(0..0, missing);
+        all.sort_by_key(|h| h.when);
+        // Unless another damaged file has just taken its place.
+        if self.save_history(&all).is_ok() && std::fs::read(&aside).is_ok_and(|now| now == bytes) {
+            let _ = std::fs::remove_file(&aside);
+        }
+        all
     }
     pub fn save_history(&self, v: &[HistoryEntry]) -> Result<(), String> {
         let start = v.len().saturating_sub(HISTORY_LIMIT);
@@ -145,6 +183,49 @@ mod tests {
         store.save_settings(&s).unwrap();
         assert_eq!(store.settings().columns, columns);
         assert_eq!(store.settings().folders, s.folders);
+    }
+
+    #[test]
+    fn history_set_aside_by_an_older_version_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into());
+        let entry = |when, label: &str| HistoryEntry { when, label: label.into(), undo: Vec::new(), undone: false };
+        let labels = |s: &Store| s.history().into_iter().map(|h| h.label).collect::<Vec<_>>();
+        store.save_history(&[entry(1, "a"), entry(2, "b")]).unwrap();
+        std::fs::rename(dir.path().join("history.json"), dir.path().join("history.damaged.json")).unwrap();
+        store.save_history(&[entry(2, "b"), entry(3, "c")]).unwrap();
+        assert_eq!(labels(&store), ["a", "b", "c"]);
+        assert!(!dir.path().join("history.damaged.json").exists());
+        assert_eq!(labels(&store), ["a", "b", "c"]);
+
+        // One that really is damaged stays where it is.
+        std::fs::write(dir.path().join("history.damaged.json"), "{oops").unwrap();
+        assert_eq!(labels(&store), ["a", "b", "c"]);
+        assert!(dir.path().join("history.damaged.json").exists());
+    }
+
+    #[test]
+    fn changes_from_a_newer_version_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into());
+        let text = r#"[{"when":1,"label":"a","undo":[{"RepairFolder":{"root":"/x"}}],"undone":false},
+            {"when":2,"label":"b","undo":[{"Steps":[{"Invented":{"n":1}}]},{"Invented":{"n":2}}],"undone":false}]"#;
+        std::fs::write(dir.path().join("history.json"), text).unwrap();
+        let all = store.history();
+        assert_eq!(all[0].undo, [Op::RepairFolder { root: "/x".into() }]);
+        assert!(all[1].undo.iter().all(|op| op.execute().unwrap_err().message.contains("newer version")));
+        store.save_history(&all).unwrap();
+        let read = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap();
+        assert_eq!(read(&std::fs::read_to_string(dir.path().join("history.json")).unwrap()), read(text));
+    }
+
+    #[test]
+    fn unreadable_files_are_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into());
+        std::fs::create_dir(dir.path().join("history.json")).unwrap(); // reading a folder fails everywhere
+        assert!(store.history().is_empty());
+        assert!(store.save_history(&[]).unwrap_err().contains("could not be read"));
     }
 
     #[test]
