@@ -61,7 +61,6 @@ component Section inherits VerticalLayout {
 
 export component IssuesPage inherits Page {
     callback show-duplicates();
-    intro: Api.permissions-supported ? "Finds problems with permissions, and plugins with duplicates." : "Finds plugins with duplicates.";
 
     if Api.attention == 0 && Api.duplicated == 0: Heading {
         title: "No issues found";
