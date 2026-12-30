@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Fade, Popup, Dialog, Scroll, Tip, TipLayer } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, BoxRow, Rule, Fade, Popup, Dialog, Scroll, Tip, TipLayer } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage, NoticeLine } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -157,19 +157,31 @@ export component App inherits Window {
                 border-radius: Theme.radius-group;
                 border-width: 1px;
                 border-color: Theme.line;
-                Scroll {
+                list := Scroll {
                     x: 1px;
                     y: 1px;
                     width: parent.width - 2px;
                     height: parent.height - 2px;
-                    gap: Theme.inset;
+                    // Room for the scroll bar when the list is long.
+                    property <length> more: Api.ask.items.length > 6 ? Theme.frame : 0px;
+                    gap: Theme.inset + self.more;
                     items := VerticalLayout {
                         width: parent.width;
-                        padding: Theme.inset;
-                        spacing: Theme.rows;
-                        for item in Api.ask.items: VerticalLayout {
-                            Paragraph { text: item.name; color: Theme.text; }
-                            if item.detail != "": Paragraph { text: item.detail; }
+                        padding-top: Theme.frame - 1px;
+                        padding-bottom: Theme.frame - 1px;
+                        spacing: Theme.gap;
+                        for item[i] in Api.ask.items: VerticalLayout {
+                            spacing: Theme.gap;
+                            if i > 0: HorizontalLayout {
+                                padding-left: Theme.inset - 1px;
+                                padding-right: Theme.inset - 1px + list.more;
+                                Rule { }
+                            }
+                            HorizontalLayout {
+                                padding-left: Theme.frame - 1px;
+                                padding-right: Theme.frame - 1px + list.more;
+                                BoxRow { title: item.name; detail: item.detail; }
+                            }
                         }
                     }
                 }

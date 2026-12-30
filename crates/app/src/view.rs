@@ -75,14 +75,14 @@ pub fn op_name(op: &Op) -> String {
     path.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// "Keep version 2.1 (enabled), remove version 2.0 (disabled)", for choosing between two
-/// copies. If the kept one also changes sides: "Disable version 2.1, remove …".
+/// "Keep 2.1 (enabled), remove 2.0 (disabled)", for choosing between two copies. If the kept
+/// one also changes sides: "Disable 2.1, remove …".
 pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
     let say = |p: &Plugin, note: &str| {
         let state = if p.enabled { "enabled" } else { "disabled" };
         match text(&p.meta.version) {
             v if v.is_empty() => format!("the {state} copy"),
-            v => format!("version {v} ({state}{note})"),
+            v => format!("{v} ({state}{note})"),
         }
     };
     let a = text(&kept.meta.version);
@@ -91,7 +91,7 @@ pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
         (false, _) => format!("Keep {}", say(kept, "")),
         (true, blank) => {
             let verb = if kept.enabled { "Disable" } else { "Enable" };
-            let what = if blank { say(kept, "") } else { format!("version {a}") };
+            let what = if blank { say(kept, "") } else { a };
             format!("{verb} {what}")
         }
     };
@@ -120,20 +120,8 @@ pub fn resolving(s: &State) -> Vec<AskItem> {
         .into_iter()
         .map(|(kept, removed)| {
             let mut item = keeping(kept, removed, false);
-            // One line each, so the dialog keeps its size when the choice changes.
-            if s.keep == Keep::Newer {
-                let version = |p: &Plugin| match text(&p.meta.version) {
-                    v if v.is_empty() => String::new(),
-                    v => format!(" ({v})"),
-                };
-                let why = match compare_versions(kept, removed) {
-                    None => "Version unknown".to_string(),
-                    Some(Ordering::Equal) => format!("Same version{}", version(kept)),
-                    Some(_) => return item,
-                };
-                let other = if why.starts_with("Same") { String::new() } else { version(removed) };
-                item.detail =
-                    format!("{why}, so keep the enabled copy and remove the disabled copy{other}").into();
+            if s.keep == Keep::Newer && compare_versions(kept, removed) == Some(Ordering::Equal) {
+                item.detail = format!("Same version ({}), keep the enabled copy", text(&kept.meta.version)).into();
             }
             item
         })
@@ -512,12 +500,9 @@ mod tests {
         };
         let (on, off) = (add(true, "3.10"), add(false, "3.9"));
         let say = |a, b, switching| keeping(a, b, switching).detail.to_string();
-        assert_eq!(say(&on, &off, true), "Disable version 3.10, remove version 3.9 (disabled)");
-        assert_eq!(
-            say(&off, &on, false),
-            "Keep version 3.9 (disabled), remove version 3.10 (enabled, newer)"
-        );
-        assert_eq!(say(&add(false, ""), &on, true), "Enable the disabled copy, remove version 3.10 (enabled)");
+        assert_eq!(say(&on, &off, true), "Disable 3.10, remove 3.9 (disabled)");
+        assert_eq!(say(&off, &on, false), "Keep 3.9 (disabled), remove 3.10 (enabled, newer)");
+        assert_eq!(say(&add(false, ""), &on, true), "Enable the disabled copy, remove 3.10 (enabled)");
     }
 
     #[test]
