@@ -422,6 +422,7 @@ export component Rule inherits Rectangle {
 export component BoxRow inherits HorizontalLayout {
     in property <string> title;
     in property <string> title-end;     // stays when the title is cut short
+    in property <color> title-color: Theme.text;
     in property <string> detail;
     in property <bool> buttons;         // has some, so there's a line before them
     padding-left: Theme.margin;
@@ -437,6 +438,7 @@ export component BoxRow inherits HorizontalLayout {
             width: root.detail == "" ? texts.room : max(0px, texts.room - about.width);
             text: root.title;
             end: root.title-end;
+            color: root.title-color;
         }
         about := ShortText {
             x: name.width + Theme.between;

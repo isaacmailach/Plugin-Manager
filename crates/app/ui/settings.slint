@@ -49,13 +49,26 @@ export component Settings inherits Dialog {
                         note: "Disabled plugins are moved to a separate folder that DAWs do not scan.";
                     }
                     for format in Api.formats: Box {
-                        SwitchRow {
-                            on: format.on;
-                            title: format.name;
-                            buttons: format.on;
-                            label: "Scan " + format.name;
-                            toggled => { Api.set-format(format.id, !format.on); }
-                            if format.on: TextButton { text: "Add folder"; clicked => { Api.add-folder(format.id); } }
+                        Rectangle {
+                            // Marks the format as the heading of the folders below it. Reaches the box's outline.
+                            if format.on && format.folders.length > 0: Rectangle {
+                                x: -Theme.gap;
+                                y: -Theme.gap;
+                                width: parent.width + 2 * Theme.gap;
+                                height: parent.height + 2 * Theme.gap + 1px;
+                                background: Theme.background;
+                                border-top-left-radius: Theme.radius-group - 1px;
+                                border-top-right-radius: Theme.radius-group - 1px;
+                                Rule { y: parent.height - 1px; }
+                            }
+                            SwitchRow {
+                                on: format.on;
+                                title: format.name;
+                                buttons: format.on;
+                                label: "Scan " + format.name;
+                                toggled => { Api.set-format(format.id, !format.on); }
+                                if format.on: TextButton { text: "Add folder"; clicked => { Api.add-folder(format.id); } }
+                            }
                         }
                         if format.on && format.folders.length > 0: VerticalLayout {
                             spacing: Theme.gap;
@@ -68,6 +81,7 @@ export component Settings inherits Dialog {
                                     BoxRow {
                                         title: item.parent;
                                         title-end: item.last;
+                                        title-color: Theme.dim;
                                         detail: item.note;
                                         buttons: item.removable;
                                         // An X, not a trash can: the folder itself stays where it is.
