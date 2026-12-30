@@ -102,7 +102,8 @@ export component IssuesPage inherits Page {
 
         if Api.locked-plugins.length > 0: RepairGroup {
             title: Api.locked-plugins.length == 1 ? "1 locked plugin" : Api.locked-plugins.length + " locked plugins";
-            note: "They only work for some accounts, or when your DAW runs as administrator.";
+            note: Api.locked-plugins.length == 1 ? "It only works for some accounts, or when your DAW runs as administrator."
+                : "They only work for some accounts, or when your DAW runs as administrator.";
             items: Api.locked-plugins;
             one: "Repair";
             all: "Repair all";
@@ -113,7 +114,8 @@ export component IssuesPage inherits Page {
         if Api.custom-plugins.length > 0: RepairGroup {
             title: Api.custom-plugins.length == 1 ? "1 plugin with its own permissions"
                 : Api.custom-plugins.length + " plugins with their own permissions";
-            note: "They work for every account, so resetting them is optional.";
+            note: Api.custom-plugins.length == 1 ? "It works for every account, so resetting it is optional."
+                : "They work for every account, so resetting them is optional.";
             items: Api.custom-plugins;
             one: "Reset";
             all: "Reset all";

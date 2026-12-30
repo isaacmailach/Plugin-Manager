@@ -13,6 +13,7 @@ export { Api }
 export component App inherits Window {
     in-out property <int> page;
     in-out property <bool> settings;    // the pop-up is open
+    in-out property <bool> updating;    // and this one
     // Settings shows it instead while that's open.
     property <string> notice: settings ? "" : Api.message;
     // Normally the system decides; the demo uses this to check both.
@@ -43,11 +44,15 @@ export component App inherits Window {
         changed busy => {
             Tip.hide();     // its button may be gone
             // The button that started it may be gone.
-            if (!self.busy && !root.settings && !Api.asking && !Api.choosing) { self.focus(); }
+            if (!self.busy && !root.settings && !root.updating && !Api.asking && !Api.choosing) { self.focus(); }
         }
         property <bool> settings: root.settings;
         changed settings => {
             if (!self.settings) { self.focus(); }
+        }
+        property <bool> updating: root.updating;
+        changed updating => {
+            if (!self.updating) { self.focus(); }
         }
         capture-key-pressed(e) => {
             Tip.hide();
@@ -80,13 +85,25 @@ export component App inherits Window {
                         Choice { text: "Plugins"; chosen: root.page == 0; clicked => { root.page = 0; } }
                         Choice {
                             text: "Issues";
-                            badge: Api.attention;
+                            // Duplicates aren't counted, but it shouldn't say 0 when the page lists some.
+                            badge: Api.attention == 0 && Api.duplicated > 0 ? -1 : Api.attention;
                             chosen: root.page == 1;
                             clicked => { root.page = 1; }
                         }
                         Choice { text: "History"; chosen: root.page == 2; clicked => { root.page = 2; } }
                     }
                     Rectangle { horizontal-stretch: 1; }
+                    // On the left of the others, so they stay where they are.
+                    if Api.update-version != "": Group {
+                        TextButton {
+                            text: "Update available";
+                            tip: "Version " + Api.update-version;
+                            clicked => {
+                                Api.open-update();
+                                root.updating = true;
+                            }
+                        }
+                    }
                     if root.page == 0: Group {
                         TextButton {
                             text: "Export list";
@@ -131,6 +148,32 @@ export component App inherits Window {
         }
 
         if root.settings: Settings { closed => { root.settings = false; } }
+
+        if root.updating: update := Dialog {
+            title: "Update to version " + Api.update-version;
+            closed => { if (Api.cancel-update()) { root.updating = false; } }
+            Paragraph { text: Api.update-note; }
+            Box {
+                BoxRow {
+                    title: Api.update-state;
+                    title-color: Api.update-bad ? Theme.warn : Theme.text;
+                    buttons: true;
+                    TextButton {
+                        text: "Cancel";
+                        enabled: !Api.update-fixed;
+                        clicked => { root.updating = !Api.cancel-update(); }
+                    }
+                    if Api.update-action != "": AccentButton {
+                        text: Api.update-action;
+                        enabled: Api.update-ready;
+                        clicked => {
+                            update.refocus();       // this button goes away
+                            Api.start-update();
+                        }
+                    }
+                }
+            }
+        }
 
         if Api.choosing: Welcome { }
 

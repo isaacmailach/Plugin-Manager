@@ -1,7 +1,8 @@
 //! Made-up plugins for checking the interface on any system. Debug builds only:
 //! `cargo run -- --demo` (add a page number, 0 to 2, to open that page, 3 for Settings, or 4 for
 //! the first-start screen). Add `--many` for a big library with long names and missing details,
-//! `--notice` with a text to show it as a notice, and `--issues` with `none`, `locked` or
+//! `--notice` with a text to show it as a notice, `--update` with `closed`, `open`, `waiting`,
+//! `page`, `downloading`, `asking`, `declined` or `failed` for a new version, and `--issues` with `none`, `locked` or
 //! `duplicates` to have only those.
 
 use crate::app::{Choice, State};
@@ -19,12 +20,17 @@ pub fn notice() -> Option<String> {
     value("--notice")
 }
 
+pub fn update() -> Option<String> {
+    value("--update")
+}
+
 fn value(flag: &str) -> Option<String> {
     std::env::args().skip_while(|a| a != flag).nth(1)
 }
 
 pub fn fill(s: &mut State) {
     s.permissions_supported = true;
+    s.scanned = requested() != Some(4);
     s.available = vec![Format::Vst3, Format::Clap, Format::Aax, Format::Lv2];
     s.settings.formats = Some(vec![Format::Vst3, Format::Clap, Format::Aax]);
     if requested() == Some(4) {

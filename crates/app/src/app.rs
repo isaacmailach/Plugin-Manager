@@ -25,6 +25,8 @@ pub struct State {
     pub settings: Settings,
     pub history: Vec<HistoryEntry>,
     pub plugins: Vec<Plugin>,
+    /// Whether a scan has finished, so an empty list means there's nothing.
+    pub scanned: bool,
     pub issues: Vec<FolderIssue>,
     /// For plugins with an enabled and a disabled copy, where the other one is.
     pub copies: HashMap<PathBuf, PathBuf>,
@@ -85,6 +87,7 @@ impl State {
             history: store.history(),
             store,
             plugins: Vec::new(),
+            scanned: false,
             issues: Vec::new(),
             copies: HashMap::new(),
             resolving: Vec::new(),
@@ -128,6 +131,7 @@ impl State {
 
     fn take_scan(&mut self, result: ScanResult) {
         self.plugins = result.plugins;
+        self.scanned = true;
         self.issues = result.folder_issues;
         self.copies = scan::copies(&self.plugins);
         let known: HashSet<&PathBuf> = self.plugins.iter().map(|p| &p.path).collect();
@@ -288,13 +292,13 @@ impl State {
 }
 
 #[derive(Clone)]
-struct Ctx {
-    ui: slint::Weak<App>,
-    state: Rc<RefCell<State>>,
+pub struct Ctx {
+    pub ui: slint::Weak<App>,
+    pub state: Rc<RefCell<State>>,
 }
 
 /// Runs `work` on another thread and waits without blocking the window.
-async fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub async fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
         let _ = tx.send(work());
@@ -307,11 +311,11 @@ fn named(name: String) -> AskItem {
 }
 
 impl Ctx {
-    fn api<R>(&self, f: impl FnOnce(Api) -> R) -> Option<R> {
+    pub fn api<R>(&self, f: impl FnOnce(Api) -> R) -> Option<R> {
         self.ui.upgrade().map(|ui| f(ui.global::<Api>()))
     }
 
-    fn refresh(&self) {
+    pub fn refresh(&self) {
         self.state.borrow_mut().tidy();
         self.api(|api| view::refresh(&api, &self.state.borrow()));
     }
@@ -334,7 +338,7 @@ impl Ctx {
         }
     }
 
-    fn spawn<F: Future<Output = ()> + 'static>(&self, work: impl FnOnce(Ctx) -> F) {
+    pub fn spawn<F: Future<Output = ()> + 'static>(&self, work: impl FnOnce(Ctx) -> F) {
         let _ = slint::spawn_local(work(self.clone()));
     }
 
@@ -1046,12 +1050,16 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ctx.say(text, false);
         }
         ui.set_settings(page == 3);
+        if let Some(state) = crate::demo::update() {
+            crate::update::demo(&ctx, &state);
+        }
         if std::env::args().any(|a| a == "--dark") {
             ui.invoke_use_dark();
         }
         return ui.run();
     }
 
+    crate::update::start(&ctx);
     ctx.refresh();
     let first_start = ctx.state.borrow().settings.formats.is_none();
     ctx.spawn(|c| async move {

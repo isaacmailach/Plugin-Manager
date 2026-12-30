@@ -214,6 +214,7 @@ component Press inherits Rectangle {
 
 export component TextButton inherits Press {
     in property <string> text;
+    in property <string> tip;       // usually none, as the text says it all
     label: text;
     HorizontalLayout {
         padding-left: Theme.margin;
@@ -224,6 +225,13 @@ export component TextButton inherits Press {
             align: center;
             color: root.enabled ? Theme.text : Theme.dim.with-alpha(45%);
         }
+    }
+    pointer(e) => { wait.pointer(e); }
+    wait := TipWait {
+        hovered: root.hovered && root.tip != "";
+        label: root.tip;
+        width: root.width;
+        height: root.height;
     }
 }
 
@@ -264,9 +272,9 @@ export component IconButton inherits Press {
 // One of a few options side by side.
 export component Choice inherits Press {
     in property <string> text;
-    in property <int> badge;
+    in property <int> badge: -1;        // none below 0
     in property <bool> chosen;
-    label: badge > 0 ? text + ", " + badge : text;
+    label: badge >= 0 ? text + ", " + badge : text;
     accessible-role: tab;
     accessible-item-selected: chosen;
     rest: chosen ? Theme.line : transparent;
@@ -276,7 +284,7 @@ export component Choice inherits Press {
         padding-right: Theme.margin;
         spacing: Theme.margin;
         Label { text: root.text; overflow: clip; color: root.chosen || root.lit ? Theme.text : Theme.dim; }
-        if root.badge > 0: Label { text: root.badge; overflow: clip; color: Theme.warn; }
+        if root.badge >= 0: Label { text: root.badge; overflow: clip; color: root.badge > 0 ? Theme.warn : Theme.dim; }
     }
 }
 

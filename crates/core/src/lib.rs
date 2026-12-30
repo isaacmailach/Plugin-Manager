@@ -18,6 +18,7 @@ pub mod recycle;
 pub mod scan;
 pub mod signature;
 pub mod store;
+pub mod update;
 
 pub use format::Format;
 pub use model::*;
