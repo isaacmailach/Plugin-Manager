@@ -27,6 +27,8 @@ export component Settings inherits Dialog {
     title: "Settings";
     // The same height whatever is switched on, so the switches stay where they are.
     fixed-height: 640px;
+    // Only what was done here. An older message stays in the window.
+    property <string> notice: Api.message-new ? Api.message : "";
     area := Rectangle {
         vertical-stretch: 1;
         Scroll {
@@ -35,7 +37,7 @@ export component Settings inherits Dialog {
             // Reaches the dialog's edges, so the scroll bar is in the margin and nothing is cut off early.
             width: parent.width + Theme.dialog-margin - 1px;
             gap: Theme.dialog-margin - 1px;
-            height: parent.height + (Api.message == "" ? Theme.dialog-margin - 1px : Theme.between);
+            height: parent.height + (root.notice == "" ? Theme.dialog-margin - 1px : Theme.between);
             VerticalLayout {
                 x: 0;
                 width: area.width;
@@ -111,12 +113,12 @@ export component Settings inherits Dialog {
             }
         }
     }
-    // Below the settings, so they stay where they are. The window's own notice is hidden behind this.
-    if Api.message != "": Rule { }
-    if Api.message != "": Notice {
+    // Below the settings, so they stay where they are. The window hides its own notice meanwhile.
+    if root.notice != "": Rule { }
+    if root.notice != "": Notice {
         // In line with the close button above.
         padding-right: Theme.frame;
-        text: Api.message;
+        text: root.notice;
         bad: Api.message-bad;
         dismissed => {
             Api.message = "";
