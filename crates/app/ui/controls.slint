@@ -68,6 +68,28 @@ export component Fade inherits Rectangle {
     init => { root.shown = 1; }
 }
 
+// The name of the button under the mouse. There's only one, drawn by `TipLayer` over the whole window.
+export global Tip {
+    out property <string> text;
+    out property <Point> place;
+    out property <length> width;
+    out property <length> height;
+    in-out property <bool> shown;
+    in-out property <bool> recent;      // so the next one doesn't wait when the mouse moves straight to it
+    public function show(name: string, at: Point, button-width: length, button-height: length) {
+        text = name;
+        place = at;
+        width = button-width;
+        height = button-height;
+        shown = true;
+        recent = true;
+    }
+    public function hide() {
+        shown = false;
+        recent = false;
+    }
+}
+
 // What all buttons share: the highlight, the keyboard and the accessibility details.
 component Press inherits Rectangle {
     in property <string> label;
@@ -78,7 +100,9 @@ component Press inherits Rectangle {
     in property <color> lit-color: Theme.hover;
     in property <color> down-color: Theme.pressed;
     out property <bool> lit: enabled && (touch.has-hover || focus.has-focus || open);
+    out property <bool> hovered: touch.has-hover;
     callback clicked;
+    callback pointer(PointerEvent);
     height: Theme.control;
     horizontal-stretch: 0;
     vertical-stretch: 0;
@@ -102,6 +126,7 @@ component Press inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         clicked => { root.clicked(); }
+        pointer-event(e) => { root.pointer(e); }
     }
     @children
 }
@@ -144,18 +169,24 @@ export component IconButton inherits Press {
         alignment: center;
         Icon { glyph: root.icon; color: root.lit ? Theme.text : Theme.dim; }
     }
-    Tooltip {
-        Fade {
-            background: Theme.panel;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.line;
-            HorizontalLayout {
-                padding: Theme.gap;
-                padding-left: Theme.margin;
-                padding-right: Theme.margin;
-                Label { text: root.label; overflow: clip; }
-            }
+    changed hovered => {
+        wait.running = root.hovered;
+        if (!root.hovered) { Tip.shown = false; }
+    }
+    pointer(e) => {
+        if (e.kind == PointerEventKind.down) {
+            wait.running = false;
+            Tip.hide();
+        } else if (wait.running) {
+            wait.restart();     // waits until the mouse stops
+        }
+    }
+    wait := Timer {
+        running: false;
+        interval: Tip.recent ? 1ms : 500ms;
+        triggered => {
+            self.running = false;
+            Tip.show(root.label, root.absolute-position, root.width, root.height);
         }
     }
 }
@@ -244,6 +275,30 @@ export component Popup inherits Rectangle {
     drop-shadow-offset-y: 3px;
     drop-shadow-blur: 14px;
     drop-shadow-color: Theme.shadow;
+}
+
+export component TipLayer {
+    width: 100%;
+    height: 100%;
+    Timer {
+        running: Tip.recent && !Tip.shown;
+        interval: 300ms;
+        triggered => { Tip.recent = false; }
+    }
+    if Tip.shown: Fade {
+        property <length> below: Tip.place.y + Tip.height + Theme.leading;
+        // Lined up with the button's left edge, or its right edge if there's no room.
+        x: max(0px, Tip.place.x + self.width <= root.width ? Tip.place.x : Tip.place.x + Tip.width - self.width);
+        y: below + self.height <= root.height ? below : Tip.place.y - Theme.leading - self.height;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        Popup {
+            HorizontalLayout {
+                padding: Theme.margin;
+                Label { text: Tip.text; overflow: clip; }
+            }
+        }
+    }
 }
 
 // A thin outline around controls that belong together.

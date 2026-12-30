@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Fade, Popup, Dialog, Notice, Scroll } from "controls.slint";
+import { Label, Paragraph, Icon, TextButton, AccentButton, IconButton, Choice, Group, Fade, Popup, Dialog, Notice, Scroll, Tip, TipLayer } from "controls.slint";
 import { Api } from "types.slint";
 import { PluginsPage } from "plugins.slint";
 import { Welcome } from "welcome.slint";
@@ -39,6 +39,7 @@ export component App inherits Window {
         }
         property <bool> busy: Api.busy != "";
         changed busy => {
+            Tip.hide();     // its button may be gone
             // The button that started it may be gone.
             if (!self.busy && !root.settings && !Api.asking && !Api.choosing) { self.focus(); }
         }
@@ -47,6 +48,7 @@ export component App inherits Window {
             if (!self.settings) { self.focus(); }
         }
         capture-key-pressed(e) => {
+            Tip.hide();
             if (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift && (e.text == "q" || e.text == "Q")) {
                 Api.quit();
                 return accept;
@@ -200,5 +202,7 @@ export component App inherits Window {
                 }
             }
         }
+
+        TipLayer { }
     }
 }
