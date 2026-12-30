@@ -94,31 +94,34 @@ export component PermissionsPage inherits Page {
     }
 }
 
-// The change, when it was made, and Undo. The dates line up, because every line has room for Undo.
+// The change, whether it can be or was undone, and when it was made.
 component HistoryLine inherits HorizontalLayout {
     in property <HistoryRow> item;
     height: Theme.control;
     padding-left: Theme.margin;
+    padding-right: Theme.margin;
     spacing: Theme.between;
     Label {
         horizontal-stretch: 1;
         text: root.item.label;
         color: root.item.undone ? Theme.dim : Theme.text;
     }
-    if root.item.undone: Label { text: "Undone"; overflow: clip; color: Theme.dim; }
     HorizontalLayout {
         horizontal-stretch: 0;
         spacing: Theme.gap;
-        HorizontalLayout {
-            padding-right: Theme.margin;
-            Label { text: root.item.when; overflow: clip; color: Theme.dim; }
+        if root.item.undone: HorizontalLayout {
+            // Ends as far from the date as "Undo" does.
+            padding-right: Theme.margin + 1px + Theme.gap;
+            Label { text: "Undone"; overflow: clip; color: Theme.dim; }
         }
-        Divider { visible: root.item.can-undo; }
-        TextButton {
+        if root.item.can-undo: TextButton {
             text: "Undo";
-            visible: root.item.can-undo;
-            enabled: root.item.can-undo;
             clicked => { Api.undo(root.item.index); }
+        }
+        if root.item.can-undo: Divider { }
+        HorizontalLayout {
+            padding-left: root.item.undone || root.item.can-undo ? Theme.margin : 0px;
+            Label { text: root.item.when; overflow: clip; color: Theme.dim; }
         }
     }
 }
