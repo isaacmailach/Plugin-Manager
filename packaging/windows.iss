@@ -28,6 +28,8 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
+; The app waits for this before it closes for an update. See crates/core/src/update.rs.
+SetupMutex=PluginManagerSetup
 OutputDir=..\target\installer
 OutputBaseFilename=Plugin-Manager-{#Version}-Windows-Setup
 

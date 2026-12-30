@@ -25,9 +25,11 @@ VST2 won't be supported. You choose which formats to scan the first time the app
 - **Exports the list** as a spreadsheet file (CSV), with whatever search and filters are on.
 - **Finds and repairs locked plugins** (Windows): ones that only work for the account that installed them.
 - **Shows what needs attention** on one Issues page: locked plugins, folders with the wrong permissions, and duplicates.
+- **Offers its own updates** with an "Update available" button. On Windows it downloads and opens the new installer. The portable, Mac and Linux versions open the download page instead.
 - **Undoes** any of its changes from the History page. (On a Mac, a removed copy has to be dragged back from the Trash.)
 
 It reads plugin files but **never loads them**, so it can't trigger iLok or other licence pop-ups.
+It only goes online to ask GitHub for its newest version, when it starts and once a day, and to download an update you choose.
 It runs as a normal user, and asks for approval or a password only when a change needs it.
 
 ## Where plugin details come from
@@ -75,10 +77,25 @@ On Linux you also need `libfontconfig1-dev` and `libxkbcommon-dev`.
 | `crates/core/src/ops.rs` | The only changes the app can make to your files, and how each is reversed |
 | `crates/core/src/perms/rules.rs` | How it decides whether permissions are faulty |
 | `crates/core/src/elevate.rs` | The administrator step |
+| `crates/core/src/update.rs` | Finding, checking and opening an update of the app |
 | `crates/app/ui` | How the interface looks ([Slint](https://slint.dev) files) |
 | `crates/app/src` | Connects the interface to the core |
 
 Settings, undo history and saved permissions are in `%LOCALAPPDATA%\Plugin Manager\data` on Windows.
+
+## How updates work
+
+The app asks GitHub for the latest release, which is never a draft or pre-release. It's an update if it's called
+v1.2.3, is newer than the app, and has `Plugin-Manager-1.2.3-Windows-Setup.exe` and its `.sig` attached.
+
+The installer runs as administrator, so the app only opens one that's signed for that version. The signature is
+an Ed25519 one, made by `packaging/sign.sh` in the release job, and isn't Windows code signing. The private key is the
+repository secret `UPDATE_SIGNING_KEY`, and the public key is in `crates/core/src/update.rs`. Until there's a public
+key, the button opens the download page.
+
+Installed apps depend on the address of the releases, the file names, the signed text and the pair of keys, so these
+can't change. If the private key is lost, make a new pair as `packaging/sign.sh` says. The next version then has to be
+installed by hand.
 
 ## Next
 

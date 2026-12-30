@@ -142,6 +142,14 @@ export global Api {
     in property <bool> can-continue;
 
     in property <string> busy;
+    in property <string> update-version;    // a newer version of the app, or blank
+    in property <string> update-note;
+    in property <string> update-state;
+    in property <bool> update-bad;
+    in property <string> update-action;     // blank while it's under way
+    in property <bool> update-ready: true;  // false if something has to be done first
+    in property <bool> update-fixed;        // it's too late to cancel
+
     in-out property <string> message;
     in-out property <bool> message-bad;
     in property <bool> asking;
@@ -183,4 +191,7 @@ export global Api {
     callback add-folder(int);
     callback remove-folder(int, string);
     callback answer(bool);
+    callback open-update();
+    callback start-update();
+    callback cancel-update() -> bool;       // false if it's too late
 }

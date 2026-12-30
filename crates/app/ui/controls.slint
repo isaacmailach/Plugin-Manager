@@ -214,6 +214,7 @@ component Press inherits Rectangle {
 
 export component TextButton inherits Press {
     in property <string> text;
+    in property <string> tip;       // usually none, as the text says it all
     label: text;
     HorizontalLayout {
         padding-left: Theme.margin;
@@ -224,6 +225,13 @@ export component TextButton inherits Press {
             align: center;
             color: root.enabled ? Theme.text : Theme.dim.with-alpha(45%);
         }
+    }
+    pointer(e) => { wait.pointer(e); }
+    wait := TipWait {
+        hovered: root.hovered && root.tip != "";
+        label: root.tip;
+        width: root.width;
+        height: root.height;
     }
 }
 
