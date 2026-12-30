@@ -94,9 +94,12 @@ export component PermissionsPage inherits Page {
     }
 }
 
-// The change, whether it can be or was undone, and when it was made.
+// The change, whether it can be or was undone, and when it was made. Dates start and times end at the
+// same place on every line.
 component HistoryLine inherits HorizontalLayout {
     in property <HistoryRow> item;
+    in property <length> date-width;
+    in property <length> time-width;
     height: Theme.control;
     padding-left: Theme.margin;
     padding-right: Theme.margin;
@@ -120,8 +123,10 @@ component HistoryLine inherits HorizontalLayout {
         }
         if root.item.can-undo: Divider { }
         HorizontalLayout {
-            padding-left: root.item.undone || root.item.can-undo ? Theme.margin : 0px;
-            Label { text: root.item.when; overflow: clip; color: Theme.dim; }
+            padding-left: Theme.margin;
+            spacing: Theme.between;
+            Label { width: root.date-width; text: root.item.date; overflow: clip; color: Theme.dim; }
+            Label { width: root.time-width; text: root.item.time; overflow: clip; align: right; color: Theme.dim; }
         }
     }
 }
@@ -129,11 +134,32 @@ component HistoryLine inherits HorizontalLayout {
 export component HistoryPage inherits Page {
     intro: "Every change made by this app. Undo works backwards from the latest one.";
     if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
-    if Api.history.length > 0: Box {
-        for item[i] in Api.history: VerticalLayout {
-            spacing: Theme.gap;
-            if i > 0: Rule { }
-            HistoryLine { item: item; }
+    if Api.history.length > 0: Rectangle {
+        // Not shown. Each is as wide as the widest text in it, in whatever font is used.
+        dates := VerticalLayout {
+            x: 0;
+            y: 0;
+            height: 0;
+            visible: false;
+            for item in Api.history: Label { text: item.date; overflow: clip; }
+        }
+        times := VerticalLayout {
+            x: 0;
+            y: 0;
+            height: 0;
+            visible: false;
+            for item in Api.history: Label { text: item.time; overflow: clip; }
+        }
+        Box {
+            for item[i] in Api.history: VerticalLayout {
+                spacing: Theme.gap;
+                if i > 0: Rule { }
+                HistoryLine {
+                    item: item;
+                    date-width: dates.preferred-width;
+                    time-width: times.preferred-width;
+                }
+            }
         }
     }
 }

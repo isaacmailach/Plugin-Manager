@@ -352,7 +352,8 @@ pub fn refresh(api: &Api, s: &State) {
             .map(|(i, h)| HistoryRow {
                 index: i as i32,
                 label: h.label.as_str().into(),
-                when: when(h.when).into(),
+                date: when(h.when, "%d %b %Y"),
+                time: when(h.when, "%H:%M"),
                 can_undo: latest == Some(i),
                 undone: h.undone,
             })
@@ -427,12 +428,9 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
         .collect()
 }
 
-fn when(seconds: u64) -> String {
-    Local
-        .timestamp_opt(seconds as i64, 0)
-        .single()
-        .map(|t| t.format("%-d %b %Y, %H:%M").to_string())
-        .unwrap_or_default()
+fn when(seconds: u64, format: &str) -> SharedString {
+    let time = Local.timestamp_opt(seconds as i64, 0).single();
+    time.map(|t| t.format(format).to_string()).unwrap_or_default().into()
 }
 
 /// Makes a long path wrap after its separators instead of in the middle of a name.

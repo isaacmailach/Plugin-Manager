@@ -79,16 +79,15 @@ pub fn fill(s: &mut State) {
     }];
     s.pending = [root.join("Moraine.vst3"), root.join("Ironwood Drums.vst3")].into();
     s.selection.replace([root.join("Ferrous Comp 76.vst3")]);
-    s.history = [("Disabled Old Mill Limiter", false), ("Repaired permissions for Basin Reverb and Paperclip", false), ("Disabled Quarry Bass", true)]
-        .into_iter()
-        .enumerate()
-        .map(|(i, (label, undone))| HistoryEntry {
-            when: 1_797_900_000 + i as u64 * 4000,
-            label: label.into(),
-            undo: Vec::new(),
-            undone,
-        })
-        .collect();
+    s.history = [
+        (1_772_363_200, "Disabled Old Mill Limiter", false),
+        (1_778_324_400, "Repaired permissions for Basin Reverb and Paperclip", false),
+        (1_794_395_200, "Removed the duplicate of Glasswing EQ", false),
+        (1_796_814_660, "Disabled Quarry Bass", true),
+        (1_798_402_800, "Enabled Moraine", true),
+    ]
+    .map(|(when, label, undone)| HistoryEntry { when, label: label.into(), undo: Vec::new(), undone })
+    .into();
 }
 
 /// About 900 plugins, half of them AAX, with long names, missing details, duplicates and locked files.
