@@ -3,7 +3,6 @@ import { ShortText, Label, Paragraph, TextButton, AccentButton, Group, Box, BoxR
 import { Api, RepairRow, HistoryRow } from "types.slint";
 
 component Page inherits Scroll {
-    in property <string> intro;
     HorizontalLayout {
         alignment: center;
         VerticalLayout {
@@ -12,7 +11,6 @@ component Page inherits Scroll {
             padding-top: Theme.sections;
             padding-bottom: Theme.sections;
             spacing: Theme.sections;
-            if root.intro != "": Paragraph { text: root.intro; }
             @children
         }
     }
@@ -138,7 +136,7 @@ component HistoryLine inherits HorizontalLayout {
         horizontal-stretch: 1;
         padding-left: Theme.between;
         padding-right: root.item.can-undo ? 0px : Theme.margin;     // the button has its own
-        spacing: Theme.between;
+        spacing: root.item.can-undo ? Theme.gap : Theme.between;     // the same around the line as in other boxes
         ShortText {
             horizontal-stretch: 1;
             text: root.item.label;
@@ -154,32 +152,35 @@ component HistoryLine inherits HorizontalLayout {
 }
 
 export component HistoryPage inherits Page {
-    intro: "Every change made by this app. Undo works backwards from the latest one.";
-    if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
-    if Api.history.length > 0: Rectangle {
-        // Not shown. Each is as wide as the widest text in it, in whatever font is used.
-        dates := VerticalLayout {
-            x: 0;
-            y: 0;
-            height: 0;
-            visible: false;
-            for item in Api.history: Label { text: item.date; overflow: clip; }
-        }
-        times := VerticalLayout {
-            x: 0;
-            y: 0;
-            height: 0;
-            visible: false;
-            for item in Api.history: Label { text: item.time; overflow: clip; }
-        }
-        Box {
-            for item[i] in Api.history: VerticalLayout {
-                spacing: Theme.gap;
-                if i > 0: Rule { }
-                HistoryLine {
-                    item: item;
-                    date-width: dates.preferred-width;
-                    time-width: times.preferred-width;
+    VerticalLayout {
+        spacing: Theme.rows;
+        Paragraph { text: "Every change made by this app. Undo works backwards from the latest one."; }
+        if Api.history.length == 0: Paragraph { text: "Nothing has been changed yet."; }
+        if Api.history.length > 0: Rectangle {
+            // Not shown. Each is as wide as the widest text in it, in whatever font is used.
+            dates := VerticalLayout {
+                x: 0;
+                y: 0;
+                height: 0;
+                visible: false;
+                for item in Api.history: Label { text: item.date; overflow: clip; }
+            }
+            times := VerticalLayout {
+                x: 0;
+                y: 0;
+                height: 0;
+                visible: false;
+                for item in Api.history: Label { text: item.time; overflow: clip; }
+            }
+            Box {
+                for item[i] in Api.history: VerticalLayout {
+                    spacing: Theme.gap;
+                    if i > 0: Rule { }
+                    HistoryLine {
+                        item: item;
+                        date-width: dates.preferred-width;
+                        time-width: times.preferred-width;
+                    }
                 }
             }
         }

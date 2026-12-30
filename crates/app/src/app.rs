@@ -325,6 +325,7 @@ impl Ctx {
         self.api(|api| {
             api.set_message(text.into());
             api.set_message_bad(bad);
+            api.set_message_new(true);
         });
     }
 
