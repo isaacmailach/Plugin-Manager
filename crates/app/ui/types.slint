@@ -62,6 +62,8 @@ export struct RepairRow {
 
 export struct IssueRow {
     path: string,
+    parent: string,     // the path up to its last folder
+    last: string,       // the rest of it
     summary: string,
     fixable: bool,
 }
@@ -77,6 +79,8 @@ export struct HistoryRow {
 
 export struct FolderRow {
     path: string,
+    parent: string,     // the path up to its last folder
+    last: string,       // the rest of it
     note: string,
     removable: bool,
 }
@@ -145,6 +149,8 @@ export global Api {
     in property <[string]> ask-options; // which copies to keep, when that's part of the question
     in property <int> ask-choice;
 
+    // As many whole folders of a path as fit in this share of its width, and "…".
+    pure callback short-path(string, float) -> string;
     callback quit();
     callback rescan();
     callback filter(string, int);

@@ -9,6 +9,7 @@ use pm_core::{Field, FolderKind, Format, PermStatus, Plugin, pretty_category};
 use slint::{Model, ModelRc, SharedString, VecModel};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const ALL_VENDORS: &str = "All manufacturers";
 const NO_VENDOR: &str = "No manufacturer";
@@ -328,6 +329,8 @@ pub fn refresh(api: &Api, s: &State) {
             .iter()
             .map(|i| IssueRow {
                 path: i.path.to_string_lossy().as_ref().into(),
+                parent: split_path(&i.path).0,
+                last: split_path(&i.path).1,
                 summary: i.summary.as_str().into(),
                 fixable: i.fixable,
             })
@@ -395,6 +398,22 @@ fn refresh_formats(api: &Api, s: &State) {
     api.set_format_index(index as i32);
 }
 
+/// `C:\Audio` and `\VST3`, so the last folder stays readable when a long path is cut short.
+fn split_path(path: &Path) -> (SharedString, SharedString) {
+    let path = path.to_string_lossy();
+    let (parent, last) = path.split_at(path.trim_end_matches(['\\', '/']).rfind(['\\', '/']).unwrap_or(0));
+    (parent.into(), last.into())
+}
+
+/// The first folders of a path, as many as fit in this share of its width, then "…". Goes by the
+/// number of letters, so it leaves some room for wide ones. The drive always stays.
+pub fn short_path(path: &str, share: f32) -> String {
+    let fits = (path.chars().count() as f32 * share * 0.9) as usize;
+    let ends: Vec<usize> = path.match_indices(['\\', '/']).map(|(i, _)| i + 1).filter(|i| *i > 1).collect();
+    let end = ends.iter().rev().find(|i| path[..**i].chars().count() < fits).or(ends.first());
+    end.map_or_else(|| path.to_string(), |i| format!("{}…", &path[..*i]))
+}
+
 fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
     s.folders_of(format, s.settings.include_32bit)
         .iter()
@@ -412,6 +431,8 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
             };
             FolderRow {
                 path: f.path.to_string_lossy().as_ref().into(),
+                parent: split_path(&f.path).0,
+                last: split_path(&f.path).1,
                 note: format!("{kind}, {state}").into(),
                 removable: f.kind == FolderKind::Custom,
             }
@@ -523,6 +544,25 @@ mod tests {
         let text = csv(&[&p]);
         let row = text.lines().nth(1).unwrap();
         assert_eq!(row, r#""The ""Big"" One","Acme, Inc.",,,,VST3,Yes,/VST3/A.vst3"#);
+    }
+
+    #[test]
+    fn paths_keep_their_last_folder() {
+        let split = |p: &str| split_path(Path::new(p));
+        assert_eq!(split(r"C:\Audio\VST3"), (r"C:\Audio".into(), r"\VST3".into()));
+        assert_eq!(split("/usr/lib/vst3/"), ("/usr/lib".into(), "/vst3/".into()));
+        assert_eq!(split("VST3"), ("".into(), "VST3".into()));
+        assert_eq!(split(r"C:\"), ("".into(), r"C:\".into()));
+    }
+
+    #[test]
+    fn long_paths_lose_whole_folders() {
+        let path = r"D:\Studio Drive\Shared Software\Plugins";
+        assert_eq!(short_path(path, 0.95), r"D:\Studio Drive\Shared Software\…");
+        assert_eq!(short_path(path, 0.6), r"D:\Studio Drive\…");
+        assert_eq!(short_path(path, 0.0), r"D:\…");
+        assert_eq!(short_path("/Volumes/Drive/VST3", 0.7), "/Volumes/…");
+        assert_eq!(short_path("Folder", 0.5), "Folder");
     }
 
     #[test]

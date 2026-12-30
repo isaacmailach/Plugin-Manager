@@ -65,7 +65,8 @@ export component Settings inherits Dialog {
                                     // In line with the format's name.
                                     padding-left: Theme.margin + Theme.switch-width + Theme.margin;
                                     BoxRow {
-                                        title: item.path;
+                                        title: item.parent;
+                                        title-end: item.last;
                                         detail: item.note;
                                         buttons: item.removable;
                                         if item.removable: TextButton {

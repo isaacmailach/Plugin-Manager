@@ -824,6 +824,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
         c.refresh();
     });
 
+    api.on_short_path(|path, share| view::short_path(&path, share).into());
+
     let c = ctx.clone();
     api.on_pick_vendor(move |kind, name| {
         c.state.borrow_mut().vendor = match kind {
