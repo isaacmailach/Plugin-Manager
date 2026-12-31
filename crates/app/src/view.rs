@@ -210,7 +210,7 @@ fn vendor_rows(s: &State) -> Vec<VendorRow> {
 /// What the panel says when several plugins are selected.
 pub fn group(s: &State) -> Group {
     const MOST: usize = 100;
-    let chosen: Vec<&Plugin> = s.visible().into_iter().filter(|p| s.selection.contains(&p.path)).collect();
+    let chosen: Vec<&Plugin> = s.on_show(|p| s.selection.contains(p));
     let mut names: Vec<String> = chosen.iter().take(MOST).map(|p| p.name()).collect();
     if chosen.len() > MOST {
         names.push(format!("and {} more", chosen.len() - MOST));
@@ -252,10 +252,9 @@ fn refresh_panel(api: &Api, s: &State) {
 /// After only the selection changed. Much quicker than `refresh`, so the list keeps up while an
 /// arrow key is held down.
 pub fn refresh_selection(api: &Api, s: &State) {
-    let shown = s.shown_paths();
-    let current = s.selection.current(&shown);
+    let current = s.selection.current(&s.shown);
     let rows = api.get_plugins();
-    for (i, path) in shown.iter().enumerate() {
+    for (i, path) in s.shown.iter().enumerate() {
         let marks = (s.selection.contains(path), current == Some(i));
         if let Some(row) = rows.row_data(i).filter(|r| (r.selected, r.current) != marks) {
             rows.set_row_data(i, PluginRow { selected: marks.0, current: marks.1, ..row });
@@ -265,9 +264,9 @@ pub fn refresh_selection(api: &Api, s: &State) {
 }
 
 pub fn refresh(api: &Api, s: &State) {
-    let current = s.selection.current(&s.shown_paths());
+    let current = s.selection.current(&s.shown);
     let rows = s
-        .visible()
+        .on_show(|_| true)
         .into_iter()
         .enumerate()
         .map(|(i, p)| {
