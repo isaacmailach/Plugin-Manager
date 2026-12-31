@@ -50,7 +50,11 @@ pub fn natural(a: &str, b: &str) -> Ordering {
             (Some(x), Some(y)) => {
                 a.next();
                 b.next();
-                x.to_lowercase().cmp(y.to_lowercase())
+                if x.is_ascii() && y.is_ascii() {
+                    x.to_ascii_lowercase().cmp(&y.to_ascii_lowercase())
+                } else {
+                    x.to_lowercase().cmp(y.to_lowercase())
+                }
             }
         };
         if order != Ordering::Equal {
@@ -448,7 +452,7 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
         .iter()
         .map(|f| {
             let found = s.plugins.iter().filter(|p| p.root == f.path && p.format == format).count();
-            let state = if f.path.is_dir() || found > 0 {
+            let state = if found > 0 || s.existing.contains(&f.path) {
                 count(found, "plugin", "plugins")
             } else {
                 "folder missing".into()

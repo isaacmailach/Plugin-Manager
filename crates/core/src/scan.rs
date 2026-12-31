@@ -9,7 +9,7 @@ use crate::ops::{Op, same_name, toggle};
 use crate::perms;
 use crate::store::MetaCache;
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
@@ -19,6 +19,10 @@ pub struct ScanResult {
     pub folder_issues: Vec<FolderIssue>,
     /// Problems worth telling the user about, such as unreadable subfolders.
     pub warnings: Vec<String>,
+    /// The plugin folders that exist.
+    pub folders: HashSet<PathBuf>,
+    /// Whether the cache has something new to save.
+    pub changed: bool,
 }
 
 /// Lists one format's plugins without looking inside bundles of any format.
@@ -134,6 +138,9 @@ pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
     let mut result = ScanResult::default();
     let mut jobs = Vec::new();
     for folder in folders {
+        if folder.path.is_dir() {
+            result.folders.insert(folder.path.clone());
+        }
         for (dir, enabled) in [(folder.path.clone(), true), (disabled_root(&folder.path), false)] {
             for path in find(&dir, folder.format, &mut result.warnings) {
                 jobs.push((path, folder, enabled));
@@ -150,7 +157,12 @@ pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
     let scanned: Vec<(Plugin, Option<(String, metadata::CacheEntry)>)> = jobs
         .into_par_iter()
         .map(|(path, folder, enabled)| {
-            let (meta, fresh) = metadata::read_cached(&path, known);
+            // Where it was if it has just been enabled or disabled, so it isn't read again.
+            let before = match toggle(&path, &folder.path, enabled) {
+                Some(Op::Move { to, .. }) => Some(to),
+                _ => None,
+            };
+            let (meta, fresh) = metadata::read_cached(&path, before.as_deref(), known);
             let perm = perms::check_plugin(&path, &folder.path, folder.kind);
             let plugin = Plugin {
                 path,
@@ -168,6 +180,7 @@ pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
     for (plugin, fresh) in scanned {
         if let Some((key, entry)) = fresh {
             cache.insert(key, entry);
+            result.changed = true;
         }
         result.plugins.push(plugin);
     }
@@ -206,6 +219,32 @@ mod tests {
             assert_eq!(vendor("Mine"), None);
             assert_eq!(vendor("Loose"), None);
         }
+    }
+
+    #[test]
+    fn a_plugin_that_only_moved_is_not_read_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("VST3");
+        let (on, off) = (root.join("Acme/A.vst3"), disabled_root(&root).join("Acme/A.vst3"));
+        fs::create_dir_all(on.parent().unwrap()).unwrap();
+        fs::create_dir_all(off.parent().unwrap()).unwrap();
+        fs::write(&on, "\0VST 3.7.9\0").unwrap();
+        let folder = PluginFolder { path: root.clone(), kind: FolderKind::Shared, format: Format::Vst3 };
+        let mut cache = MetaCache::default();
+        let mut version = || {
+            let result = scan(std::slice::from_ref(&folder), &mut cache);
+            assert_eq!(result.folders, HashSet::from([root.clone()]));
+            // Marks what's in the cache, to see whether it's used.
+            cache.values_mut().for_each(|e| e.meta.sdk_version = Field::new("cached", Source::FileText));
+            (result.plugins[0].meta.sdk_version.clone().unwrap().value, result.changed)
+        };
+        assert_eq!(version(), ("3.7.9".into(), true));
+        assert_eq!(version(), ("cached".into(), false), "nothing to save");
+        fs::rename(&on, &off).unwrap();
+        assert_eq!(version(), ("cached".into(), true));
+        assert_eq!(version(), ("cached".into(), false));
+        fs::write(&off, "\0VST 3.8.0 \0VST 3.8.0\0").unwrap();
+        assert_eq!(version(), ("3.8.0".into(), true), "an update is read");
     }
 
     #[test]

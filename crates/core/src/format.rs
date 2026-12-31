@@ -4,6 +4,7 @@
 use crate::model::{FolderKind, PluginFolder};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Format {
@@ -147,8 +148,11 @@ impl Format {
 
 /// Where Windows keeps files shared by 32-bit programs. Most current DAWs can't use 32-bit
 /// plugins, and many installers add both kinds, so it's only scanned if the user asks.
-fn common_32bit() -> Option<PathBuf> {
-    std::env::var_os("CommonProgramFiles(x86)").filter(|_| cfg!(windows)).map(PathBuf::from)
+fn common_32bit() -> Option<&'static Path> {
+    // Kept, because the list asks for every plugin each time it's sorted.
+    static FOLDER: LazyLock<Option<PathBuf>> =
+        LazyLock::new(|| std::env::var_os("CommonProgramFiles(x86)").filter(|_| cfg!(windows)).map(PathBuf::from));
+    FOLDER.as_deref()
 }
 
 pub fn is_32bit_folder(root: &Path) -> bool {
