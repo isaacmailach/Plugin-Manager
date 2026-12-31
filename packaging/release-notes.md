@@ -6,7 +6,9 @@
 The app isn't signed, so Windows and Mac may warn you the first time you open it.
 
 **Improved in this version**
-- Moving through a long plugin list with the arrow keys takes about half as much work, so it keeps up better when a key is held down.
+- After you enable or disable plugins, the list updates sooner, because plugins that only moved aren't read again.
+- Sorting a long list, and switching many plugins at once, is faster.
+- Searching no longer checks the plugin folders for every letter, which could make the window stop responding while a drive woke up.
 
 If you have 0.5.0 or newer on Windows, choose "Update available" in the app to install this version.
 
