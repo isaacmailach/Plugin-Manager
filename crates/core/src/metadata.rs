@@ -32,12 +32,21 @@ pub struct CacheEntry {
     pub meta: Metadata,
 }
 
-/// Returns the metadata, plus a new cache entry if the file had to be read.
-pub fn read_cached(plugin: &Path, cache: &MetaCache) -> (Metadata, Option<(String, CacheEntry)>) {
+/// Returns the metadata, plus a new cache entry if there was none for this place. `before` is
+/// where the plugin may have been moved from. An unchanged file with the same name says the same.
+pub fn read_cached(
+    plugin: &Path,
+    before: Option<&Path>,
+    cache: &MetaCache,
+) -> (Metadata, Option<(String, CacheEntry)>) {
     let key = plugin.to_string_lossy().into_owned();
     let stamp = stamp(plugin);
-    if let Some(hit) = cache.get(&key).filter(|e| !stamp.is_empty() && e.stamp == stamp) {
+    let known = |key: &str| cache.get(key).filter(|e| !stamp.is_empty() && e.stamp == stamp);
+    if let Some(hit) = known(&key) {
         return (hit.meta.clone(), None);
+    }
+    if let Some(moved) = before.and_then(|b| known(&b.to_string_lossy())) {
+        return (moved.meta.clone(), Some((key, moved.clone())));
     }
     // A damaged file must not be able to take the whole scan down.
     let meta = std::panic::catch_unwind(|| read(plugin)).unwrap_or_default();
@@ -632,7 +641,7 @@ mod tests {
         for (i, junk) in [&b""[..], b"MZ", b"MZ\0\0\0\0\0\0garbage", &[0xff; 4096]].iter().enumerate() {
             let file = dir.path().join(format!("{i}.vst3"));
             fs::write(&file, junk).unwrap();
-            assert!(read_cached(&file, &MetaCache::default()).0.vendor.is_none());
+            assert!(read_cached(&file, None, &MetaCache::default()).0.vendor.is_none());
         }
     }
 }

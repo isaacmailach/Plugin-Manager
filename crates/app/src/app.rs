@@ -28,6 +28,8 @@ pub struct State {
     /// Whether a scan has finished, so an empty list means there's nothing.
     pub scanned: bool,
     pub issues: Vec<FolderIssue>,
+    /// The plugin folders that exist. Checking takes long on a drive that's asleep, so only a scan does.
+    pub existing: HashSet<PathBuf>,
     /// For plugins with an enabled and a disabled copy, where the other one is.
     pub copies: HashMap<PathBuf, PathBuf>,
     /// While resolving duplicates: the enabled copy of each pair, and which copies to keep.
@@ -92,6 +94,7 @@ impl State {
             plugins: Vec::new(),
             scanned: false,
             issues: Vec::new(),
+            existing: HashSet::new(),
             copies: HashMap::new(),
             resolving: Vec::new(),
             keep: Keep::Newer,
@@ -137,6 +140,7 @@ impl State {
         self.plugins = result.plugins;
         self.scanned = true;
         self.issues = result.folder_issues;
+        self.existing = result.folders;
         self.copies = scan::copies(&self.plugins);
         let known: HashSet<&PathBuf> = self.plugins.iter().map(|p| &p.path).collect();
         self.pending.retain(|p| known.contains(p));
@@ -205,6 +209,7 @@ impl State {
 
     /// Marks plugins to become enabled or disabled when changes are applied.
     fn plan(&mut self, paths: &[PathBuf], enable: bool) {
+        let paths: HashSet<&PathBuf> = paths.iter().collect();
         for p in self.plugins.iter().filter(|p| paths.contains(&p.path)) {
             let other = self.copies.get(&p.path);
             // Enabling both copies means the enabled one stays, not that an old one replaces it.
@@ -248,13 +253,16 @@ impl State {
     /// The plugins to show, filtered and sorted.
     fn visible(&self) -> Vec<&Plugin> {
         let words: Vec<String> = self.search.to_lowercase().split_whitespace().map(Into::into).collect();
-        let mut list: Vec<&Plugin> = self
+        let list = self
             .plugins
             .iter()
             .filter(|p| self.has_status(p, self.status))
             .filter(|p| self.format.is_none_or(|f| p.format == f))
             .filter(|p| self.vendor.as_deref().is_none_or(|v| view::text(&p.meta.vendor) == v))
             .filter(|p| {
+                if words.is_empty() {
+                    return true;
+                }
                 let all = [
                     p.name(),
                     p.file_name(),
@@ -265,36 +273,38 @@ impl State {
                 .join(" ")
                 .to_lowercase();
                 words.iter().all(|w| all.contains(w))
-            })
-            .collect();
+            });
 
         let (column, down) = self.sort;
-        // Blanks go last whichever way the list is sorted.
-        let by_text = |a: String, b: String| match (a.is_empty(), b.is_empty()) {
-            (true, false) => Ordering::Greater,
-            (false, true) => Ordering::Less,
-            _ if down => view::natural(&b, &a),
-            _ => view::natural(&a, &b),
-        };
-        list.sort_by(|a, b| {
-            match column {
-                0 if down => a.enabled.cmp(&b.enabled),
+        // What each one is sorted by is worked out once, not every time two are compared.
+        let mut list: Vec<_> = list
+            .map(|p| {
+                let text = match column {
+                    2 => view::text(&p.meta.vendor),
+                    3 => view::category(p),
+                    4 => view::text(&p.meta.version),
+                    5 => view::text(&p.meta.sdk_version),
+                    _ => String::new(),
+                };
+                let notes = (p.perm.needs_repair(), self.copies.contains_key(&p.path), is_32bit_folder(&p.root));
+                (p, p.name(), text, notes)
+            })
+            .collect();
+        list.sort_by(|(a, a_name, a_text, a_notes), (b, b_name, b_text, b_notes)| {
+            let order = match column {
+                // These start with the enabled ones, and with those that need attention.
                 0 => b.enabled.cmp(&a.enabled),
-                2 => by_text(view::text(&a.meta.vendor), view::text(&b.meta.vendor)),
-                3 => by_text(view::category(a), view::category(b)),
-                4 => by_text(view::text(&a.meta.version), view::text(&b.meta.version)),
-                5 => by_text(view::text(&a.meta.sdk_version), view::text(&b.meta.sdk_version)),
-                7 => {
-                    let rank = |p: &Plugin| (p.perm.needs_repair(), self.copies.contains_key(&p.path), is_32bit_folder(&p.root));
-                    if down { rank(a).cmp(&rank(b)) } else { rank(b).cmp(&rank(a)) }
-                }
-                6 if down => b.format.cmp(&a.format),
+                7 => b_notes.cmp(a_notes),
                 6 => a.format.cmp(&b.format),
-                _ => by_text(a.name(), b.name()),
-            }
-            .then_with(|| view::natural(&a.name(), &b.name()))
+                // Blanks go last whichever way the list is sorted.
+                2..=5 if a_text.is_empty() != b_text.is_empty() => return a_text.is_empty().cmp(&b_text.is_empty()),
+                2..=5 => view::natural(a_text, b_text),
+                _ => view::natural(a_name, b_name),
+            };
+            let order = if down { order.reverse() } else { order };
+            order.then_with(|| view::natural(a_name, b_name))
         });
-        list
+        list.into_iter().map(|(p, ..)| p).collect()
     }
 }
 
@@ -375,7 +385,9 @@ impl Ctx {
             let store = Store::at(dir);
             let mut cache = store.cache();
             let result = scan(&folders, &mut cache);
-            let _ = store.save_cache(&cache); // only a speed-up, so failing is harmless
+            if result.changed {
+                let _ = store.save_cache(&cache); // only a speed-up, so failing is harmless
+            }
             result
         })
         .await;
