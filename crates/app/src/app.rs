@@ -47,6 +47,9 @@ pub struct State {
     /// On the first start: what's switched on so far, and how many of each there are.
     pub choosing: Option<Choice>,
     pub sort: (i32, bool),
+    /// The plugins in the list, in its order. Sorting them takes too long to do for every key press,
+    /// so only `tidy` does.
+    pub shown: Vec<PathBuf>,
     pub permissions_supported: bool,
     answer: Option<oneshot::Sender<bool>>,
 }
@@ -102,6 +105,7 @@ impl State {
             available: Format::available(),
             choosing: None,
             sort: (1, false),
+            shown: Vec::new(),
             permissions_supported: cfg!(windows),
             answer: None,
         }
@@ -220,11 +224,14 @@ impl State {
         self.plugins.iter().map(|p| &p.path).filter(|p| self.selection.contains(p)).cloned().collect()
     }
 
-    pub fn shown_paths(&self) -> Vec<PathBuf> {
-        self.visible().iter().map(|p| p.path.clone()).collect()
+    /// Those of the plugins in the list that `wanted` picks, in its order.
+    pub fn on_show(&self, wanted: impl Fn(&Path) -> bool) -> Vec<&Plugin> {
+        let found: HashMap<&Path, &Plugin> =
+            self.plugins.iter().filter(|p| wanted(&p.path)).map(|p| (p.path.as_path(), p)).collect();
+        self.shown.iter().filter_map(|path| found.get(path.as_path()).copied()).collect()
     }
 
-    /// Drops choices that no longer fit what's on screen.
+    /// Sorts the list again, and drops choices that no longer fit what's on screen.
     fn tidy(&mut self) {
         if let Some(v) = &self.vendor
             && !self.plugins.iter().any(|p| view::text(&p.meta.vendor) == *v)
@@ -234,12 +241,12 @@ impl State {
         if self.format.is_some_and(|f| !self.formats().contains(&f)) {
             self.format = None;
         }
-        let shown = self.shown_paths();
-        self.selection.keep_shown(&shown);
+        self.shown = self.visible().iter().map(|p| p.path.clone()).collect();
+        self.selection.keep_shown(&self.shown);
     }
 
     /// The plugins to show, filtered and sorted.
-    pub fn visible(&self) -> Vec<&Plugin> {
+    fn visible(&self) -> Vec<&Plugin> {
         let words: Vec<String> = self.search.to_lowercase().split_whitespace().map(Into::into).collect();
         let mut list: Vec<&Plugin> = self
             .plugins
@@ -566,7 +573,7 @@ impl Ctx {
     async fn export(&self) {
         let (text, count) = {
             let s = self.state.borrow();
-            let shown = s.visible();
+            let shown = s.on_show(|_| true);
             (view::csv(&shown), shown.len())
         };
         let picked = rfd::AsyncFileDialog::new()
@@ -853,9 +860,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let c = ctx.clone();
     api.on_select(move |path, ctrl, shift| {
         {
-            let mut s = c.state.borrow_mut();
-            let shown = s.shown_paths();
-            s.selection.click(Path::new(path.as_str()), ctrl, shift, &shown);
+            let s = &mut *c.state.borrow_mut();
+            s.selection.click(Path::new(path.as_str()), ctrl, shift, &s.shown);
         }
         c.api(|api| view::refresh_selection(&api, &c.state.borrow()));
     });
@@ -863,9 +869,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let c = ctx.clone();
     api.on_select_all(move || {
         {
-            let mut s = c.state.borrow_mut();
-            let shown = s.shown_paths();
-            s.selection.replace(shown);
+            let s = &mut *c.state.borrow_mut();
+            s.selection.replace(s.shown.iter().cloned());
         }
         c.refresh();
     });
@@ -873,9 +878,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let c = ctx.clone();
     api.on_step(move |rows, extend| {
         let row = {
-            let mut s = c.state.borrow_mut();
-            let shown = s.shown_paths();
-            s.selection.step(rows as isize, extend, &shown)
+            let s = &mut *c.state.borrow_mut();
+            s.selection.step(rows as isize, extend, &s.shown)
         };
         c.api(|api| view::refresh_selection(&api, &c.state.borrow()));
         row.map_or(-1, |r| r as i32)
@@ -886,7 +890,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         {
             let mut s = c.state.borrow_mut();
             // One plugin can stay selected while a search hides it.
-            if !s.shown_paths().iter().any(|p| s.selection.contains(p)) {
+            if !s.shown.iter().any(|p| s.selection.contains(p)) {
                 return false;
             }
             let (paths, enable) = (s.selected_paths(), view::group(&s).can_enable);
@@ -1167,7 +1171,8 @@ mod tests {
     #[test]
     fn changing_everything_never_brings_back_an_old_copy() {
         let (mut s, on, other) = state();
-        let all = s.shown_paths();
+        s.tidy();
+        let all = s.shown.clone();
         s.plan(&all, true);
         assert!(!s.pending.contains(&other), "the enabled copy stays");
         assert_eq!(s.pending.len(), 1, "B is enabled");
@@ -1211,5 +1216,23 @@ mod tests {
         assert!(s.keepable().is_empty());
         s.selection.replace([on.clone()]);
         assert_eq!(s.keepable(), [on]);
+    }
+
+    #[test]
+    fn the_list_on_show_follows_the_filters_and_the_order() {
+        let (mut s, on, other) = state();
+        let names = |s: &State| s.on_show(|_| true).iter().map(|p| p.name()).collect::<String>();
+        s.tidy();
+        assert_eq!(names(&s), "AAB");
+        s.sort = (1, true);
+        s.tidy();
+        assert_eq!(names(&s), "BAA");
+        s.status = 1;
+        s.tidy();
+        assert_eq!(s.shown, [on.clone()]);
+        assert_eq!(s.on_show(|p| p == other).len(), 0, "hidden by the filter");
+        // A plugin that a scan no longer finds.
+        s.plugins.retain(|p| p.path != on);
+        assert!(names(&s).is_empty());
     }
 }
