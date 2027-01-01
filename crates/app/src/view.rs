@@ -155,6 +155,23 @@ pub fn resolving(s: &State) -> Vec<AskItem> {
     items
 }
 
+/// The changes that haven't been applied.
+pub fn waiting(s: &State) -> Vec<AskItem> {
+    let mut items: Vec<AskItem> = s
+        .plugins
+        .iter()
+        .filter(|p| s.pending.contains(&p.path))
+        .map(|p| AskItem { name: p.name().into(), detail: if p.enabled { "Disable" } else { "Enable" }.into() })
+        .collect();
+    items.sort_by(|a, b| natural(&a.name, &b.name));
+    if items.len() > MOST {
+        let more = items.len() - MOST;
+        items.truncate(MOST);
+        items.push(AskItem { name: format!("and {more} more").into(), detail: Default::default() });
+    }
+    items
+}
+
 /// The plugin list as a spreadsheet file.
 pub fn csv(plugins: &[&Plugin]) -> String {
     let cell = |s: &str| {
@@ -224,9 +241,11 @@ fn vendor_rows(s: &State) -> Vec<VendorRow> {
     rows
 }
 
+/// How many names are worth listing. More would take a while to show.
+const MOST: usize = 100;
+
 /// What the panel says when several plugins are selected.
 pub fn group(s: &State) -> Group {
-    const MOST: usize = 100;
     let chosen: Vec<&Plugin> = s.on_show(|p| s.selection.contains(p));
     let mut names: Vec<String> = chosen.iter().take(MOST).map(|p| p.name()).collect();
     if chosen.len() > MOST {
