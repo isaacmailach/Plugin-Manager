@@ -199,6 +199,7 @@ export component App inherits Window {
             closed => { Api.answer(false); }
             confirmed => { Api.answer(true); }
             scrolled(e) => { list.key(e) }
+            Paragraph { text: Api.ask.body; }
             if Api.ask-options.length > 0: Box {
                 BoxRow {
                     title: "Copy to keep";
@@ -247,7 +248,6 @@ export component App inherits Window {
                     }
                 }
             }
-            Paragraph { text: Api.ask.body; }
             HorizontalLayout {
                 alignment: end;
                 Group {
