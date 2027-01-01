@@ -60,21 +60,41 @@ fn find(root: &Path, format: Format, links: &mut Vec<PathBuf>, warnings: &mut Ve
     found
 }
 
+fn is_link(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_symlink())
+}
+
 /// Every plugin in these folders, with its folder and whether it's enabled.
 ///
 /// DAWs follow links to folders elsewhere, such as on another drive. Each of those becomes a
 /// plugin folder of its own, so its disabled plugins go beside it and stay on the same drive.
+/// That goes for a plugin folder that is a link itself, too.
 fn find_all(folders: &[PluginFolder], result: &mut ScanResult) -> Vec<(PathBuf, PluginFolder, bool)> {
     let real = |p: &Path| link_target(p).unwrap_or_else(|_| p.to_path_buf());
-    let mut known: Vec<(Format, PathBuf)> = folders.iter().map(|f| (f.format, real(&f.path))).collect();
+    let mut known: Vec<(Format, PathBuf)> = 
+        folders.iter().filter(|f| !is_link(&f.path)).map(|f| (f.format, real(&f.path))).collect();
     let mut all = folders.to_vec();
     let mut found = Vec::new();
     let mut next = 0;
     while let Some(folder) = all.get(next).cloned() {
         next += 1;
         let mut links = Vec::new();
-        for path in find(&folder.path, folder.format, &mut links, &mut result.warnings) {
-            found.push((path, folder.clone(), true));
+        let mut itself = is_link(&folder.path);
+        if itself {
+            // One that can't be a folder of its own, such as a whole drive, is read as it is.
+            let target = real(&folder.path);
+            let inside = |k: &(Format, PathBuf)| k.0 == folder.format && k.1 != target && k.1.starts_with(&target);
+            if target.file_name().is_none() || known.iter().any(inside) {
+                known.push((folder.format, target));
+                itself = false;
+            }
+        }
+        if itself {
+            links.push(folder.path.clone());
+        } else {
+            for path in find(&folder.path, folder.format, &mut links, &mut result.warnings) {
+                found.push((path, folder.clone(), true));
+            }
         }
         // DAWs don't look on this side, so its links don't matter.
         for path in find(&disabled_root(&folder.path), folder.format, &mut Vec::new(), &mut result.warnings) {
@@ -210,8 +230,10 @@ pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
         if folder.path.is_dir() {
             result.folders.insert(folder.path.clone());
         }
-        // Two formats can share a folder, which only needs checking once.
-        let first = folders.iter().find(|f| f.path == folder.path) == Some(folder);
+        // Two formats can share a folder, which only needs checking once. So does one that links to another.
+        let first = folders.iter().find(|f| f.path == folder.path) == Some(folder)
+            && !(is_link(&folder.path)
+                && link_target(&folder.path).is_ok_and(|t| folders.iter().any(|f| f.path == t)));
         if first && folder.kind != FolderKind::PerUser {
             result.folder_issues.extend(perms::check_folder(&folder.path));
         }
@@ -412,6 +434,40 @@ mod tests {
         link(&base, &root.join("Everything"));
         let result = look();
         assert_eq!((names(&result).as_str(), result.warnings.len()), ("ABC", 1));
+    }
+
+    #[test]
+    fn a_plugin_folder_can_be_a_link_itself() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = link_target(tmp.path()).unwrap();
+        let (root, own, drive) = (base.join("VST3"), base.join("own"), base.join("Drive/Plugins"));
+        for dir in [drive.join("A.vst3"), drive.join("Sub/B.vst3"), disabled_root(&root).join("C.vst3")] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        link(&drive, &root);
+        link(&drive, &own); // both lead to the same place, which is listed once
+        let folder = |path: &Path, kind| PluginFolder { path: path.into(), kind, format: Format::Vst3 };
+        let folders = [folder(&root, FolderKind::Shared), folder(&own, FolderKind::PerUser)];
+        let look = |folders: &[PluginFolder]| scan(folders, &mut MetaCache::default());
+        let names = |r: &ScanResult| r.plugins.iter().map(Plugin::name).collect::<String>();
+
+        // C was disabled by an earlier version, and is still there.
+        let result = look(&folders);
+        assert_eq!((names(&result).as_str(), &result.warnings), ("ABC", &Vec::new()));
+        assert!(!result.plugins[2].enabled && copies(&result.plugins).is_empty());
+
+        // Disabled plugins stay on the drive.
+        let b = &result.plugins[1];
+        toggle(&b.path, &b.root, true).unwrap().execute().unwrap();
+        assert!(base.join("Drive/Plugins_DISABLED/Sub/B.vst3").is_dir());
+        let result = look(&folders);
+        assert!(names(&result) == "ABC" && !result.plugins[1].enabled);
+
+        // Never fewer than before, even if part of it was added in Settings too.
+        fs::create_dir_all(drive.join("Sub/D.vst3")).unwrap();
+        let added = folder(&drive.join("Sub"), FolderKind::Custom);
+        let result = look(&[folders[0].clone(), added]);
+        assert!(names(&result).contains('A') && names(&result).contains('D') && result.warnings.is_empty());
     }
 
     #[test]
