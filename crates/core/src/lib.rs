@@ -7,6 +7,7 @@ pub mod clap;
 pub mod elevate;
 pub mod folders;
 pub mod format;
+pub mod instance;
 pub mod lv2;
 pub mod manifest;
 pub mod metadata;

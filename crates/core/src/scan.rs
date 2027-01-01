@@ -1,7 +1,7 @@
 //! Finds plugins on disk.
 
-use crate::folders::disabled_root;
-use crate::format::Format;
+use crate::folders::{disabled_root, link_target};
+use crate::format::{Format, is_32bit_folder};
 use crate::lv2;
 use crate::metadata;
 use crate::model::*;
@@ -21,13 +21,15 @@ pub struct ScanResult {
     pub warnings: Vec<String>,
     /// The plugin folders that exist.
     pub folders: HashSet<PathBuf>,
+    /// Folders elsewhere that a link inside a plugin folder leads to.
+    pub linked: Vec<PluginFolder>,
     /// Whether the cache has something new to save.
     pub changed: bool,
 }
 
 /// Lists one format's plugins without looking inside bundles of any format.
-/// A missing folder is normal and simply has no plugins.
-fn find(root: &Path, format: Format, warnings: &mut Vec<String>) -> Vec<PathBuf> {
+/// A missing folder is normal and simply has no plugins. Links to other folders go in `links`.
+fn find(root: &Path, format: Format, links: &mut Vec<PathBuf>, warnings: &mut Vec<String>) -> Vec<PathBuf> {
     let mut found = Vec::new();
     if !root.is_dir() {
         return found;
@@ -36,7 +38,12 @@ fn find(root: &Path, format: Format, warnings: &mut Vec<String>) -> Vec<PathBuf>
     while let Some(next) = walk.next() {
         match next {
             Ok(entry) => {
-                let Some(this) = Format::of(entry.path()) else { continue };
+                let Some(this) = Format::of(entry.path()) else {
+                    if entry.path_is_symlink() && entry.path().is_dir() {
+                        links.push(entry.into_path());
+                    }
+                    continue;
+                };
                 if entry.file_type().is_dir() {
                     walk.skip_current_dir();
                 }
@@ -53,14 +60,58 @@ fn find(root: &Path, format: Format, warnings: &mut Vec<String>) -> Vec<PathBuf>
     found
 }
 
+/// Every plugin in these folders, with its folder and whether it's enabled.
+///
+/// DAWs follow links to folders elsewhere, such as on another drive. Each of those becomes a
+/// plugin folder of its own, so its disabled plugins go beside it and stay on the same drive.
+fn find_all(folders: &[PluginFolder], result: &mut ScanResult) -> Vec<(PathBuf, PluginFolder, bool)> {
+    let real = |p: &Path| link_target(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut known: Vec<(Format, PathBuf)> = folders.iter().map(|f| (f.format, real(&f.path))).collect();
+    let mut all = folders.to_vec();
+    let mut found = Vec::new();
+    let mut next = 0;
+    while let Some(folder) = all.get(next).cloned() {
+        next += 1;
+        let mut links = Vec::new();
+        for path in find(&folder.path, folder.format, &mut links, &mut result.warnings) {
+            found.push((path, folder.clone(), true));
+        }
+        // DAWs don't look on this side, so its links don't matter.
+        for path in find(&disabled_root(&folder.path), folder.format, &mut Vec::new(), &mut result.warnings) {
+            found.push((path, folder.clone(), false));
+        }
+        for link in links {
+            let Ok(target) = link_target(&link) else {
+                result.warnings.push(format!("{} could not be read.", link.display()));
+                continue;
+            };
+            let mut others = known.iter().filter(|k| k.0 == folder.format).map(|k| &k.1);
+            if others.clone().any(|k| target.starts_with(k)) {
+                continue; // already covered
+            }
+            if target.file_name().is_none() || others.any(|k| k.starts_with(&target)) {
+                result.warnings.push(format!(
+                    "Plugins in {} are not listed, because it links to {}, which is a whole drive or contains another plugin folder.",
+                    link.display(),
+                    target.display()
+                ));
+                continue;
+            }
+            // Only the address of a 32-bit folder shows what it is, so what it links to isn't
+            // taken for one that every account's 64-bit DAWs use.
+            let kind = if is_32bit_folder(&folder.path) { FolderKind::Custom } else { folder.kind };
+            known.push((folder.format, target.clone()));
+            let linked = PluginFolder { path: target, kind, format: folder.format };
+            result.linked.push(linked.clone());
+            all.push(linked);
+        }
+    }
+    found
+}
+
 /// How many plugins there are, without reading them.
 pub fn count(folders: &[PluginFolder]) -> usize {
-    let mut ignored = Vec::new();
-    folders
-        .iter()
-        .flat_map(|f| [(f.path.clone(), f.format), (disabled_root(&f.path), f.format)])
-        .map(|(dir, format)| find(&dir, format, &mut ignored).len())
-        .sum()
+    find_all(folders, &mut ScanResult::default()).len()
 }
 
 /// Many installers use a folder named after the maker, such as `VST3/Acme`. That only counts
@@ -100,13 +151,23 @@ fn fill_vendors_from_folders(plugins: &mut [Plugin]) {
 ///
 /// People move plugins by hand too, so the two may be in different subfolders. Those only count
 /// if there's just one on each side and they don't name different makers.
+///
+/// A plugin can also be enabled twice: in the folder for every account and in the user's own.
 pub fn copies(plugins: &[Plugin]) -> HashMap<PathBuf, PathBuf> {
     let same = |a: &Path, b: &Path| a.parent() == b.parent() && same_name(a, b);
+    let makers_differ = |a: &Plugin, b: &Plugin| match (&a.meta.vendor, &b.meta.vendor) {
+        (Some(a), Some(b)) => a.value != b.value,
+        _ => false,
+    };
     let mut groups: HashMap<(&Path, Format, String), Vec<&Plugin>> = HashMap::new();
+    let mut everywhere: HashMap<(Format, String), Vec<&Plugin>> = HashMap::new();
     for p in plugins {
         let mut name = p.file_name();
         if cfg!(any(windows, target_os = "macos")) {
             name = name.to_lowercase();
+        }
+        if p.enabled && p.folder_kind != FolderKind::Custom && !is_32bit_folder(&p.root) {
+            everywhere.entry((p.format, name.clone())).or_default().push(p);
         }
         groups.entry((&p.root, p.format, name)).or_default().push(p);
     }
@@ -118,12 +179,8 @@ pub fn copies(plugins: &[Plugin]) -> HashMap<PathBuf, PathBuf> {
                 Some(Op::Move { to, .. }) => to,
                 _ => continue,
             };
-            let makers_differ = |b: &Plugin| match (&a.meta.vendor, &b.meta.vendor) {
-                (Some(a), Some(b)) => a.value != b.value,
-                _ => false,
-            };
             let twin = off.iter().find(|b| same(&place, &b.path)).or_else(|| {
-                off.first().filter(|b| on.len() == 1 && off.len() == 1 && !makers_differ(b))
+                off.first().filter(|b| on.len() == 1 && off.len() == 1 && !makers_differ(a, b))
             });
             if let Some(b) = twin {
                 out.insert(a.path.clone(), b.path.clone());
@@ -131,20 +188,27 @@ pub fn copies(plugins: &[Plugin]) -> HashMap<PathBuf, PathBuf> {
             }
         }
     }
+    for group in everywhere.values() {
+        let [a, b] = group[..] else { continue };
+        // A copy that also has a disabled one comes first. This pair shows up once that's resolved.
+        let taken = out.contains_key(&a.path) || out.contains_key(&b.path);
+        // One may be a link to the other, or be in a folder that is.
+        let one = || a.path.canonicalize().is_ok_and(|a| b.path.canonicalize().is_ok_and(|b| a == b));
+        if a.folder_kind != b.folder_kind && !taken && !makers_differ(a, b) && !one() {
+            out.insert(a.path.clone(), b.path.clone());
+            out.insert(b.path.clone(), a.path.clone());
+        }
+    }
     out
 }
 
 pub fn scan(folders: &[PluginFolder], cache: &mut MetaCache) -> ScanResult {
     let mut result = ScanResult::default();
-    let mut jobs = Vec::new();
-    for folder in folders {
+    let jobs = find_all(folders, &mut result);
+    let folders: Vec<PluginFolder> = folders.iter().chain(&result.linked).cloned().collect();
+    for folder in &folders {
         if folder.path.is_dir() {
             result.folders.insert(folder.path.clone());
-        }
-        for (dir, enabled) in [(folder.path.clone(), true), (disabled_root(&folder.path), false)] {
-            for path in find(&dir, folder.format, &mut result.warnings) {
-                jobs.push((path, folder, enabled));
-            }
         }
         // Two formats can share a folder, which only needs checking once.
         let first = folders.iter().find(|f| f.path == folder.path) == Some(folder);
@@ -299,5 +363,86 @@ mod tests {
         assert_eq!(names(Format::Aax), ["B"]);
         assert_eq!(names(Format::Clap), ["C"]);
         assert!(names(Format::Lv2).is_empty());
+    }
+
+    /// A link to a folder, as people make them to keep plugins on another drive.
+    fn link(target: &Path, at: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, at).unwrap();
+        // A junction, which needs no administrator.
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(target).output().unwrap().status.success());
+    }
+
+    #[test]
+    fn linked_folders_are_plugin_folders_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = link_target(tmp.path()).unwrap();
+        let (root, drive) = (base.join("VST3"), base.join("Drive"));
+        for dir in [root.join("Here/A.vst3"), drive.join("Maker/B.vst3"), drive.join("More/C.vst3")] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        link(&drive.join("Maker"), &root.join("Maker"));
+        link(&drive.join("More"), &drive.join("Maker").join("More")); // a link behind a link
+        link(&root.join("Here"), &root.join("Again")); // already covered
+        link(&root, &drive.join("Maker").join("Loop"));
+
+        let folder = PluginFolder { path: root.clone(), kind: FolderKind::Shared, format: Format::Vst3 };
+        let look = || scan(std::slice::from_ref(&folder), &mut MetaCache::default());
+        let result = look();
+        let names = |r: &ScanResult| r.plugins.iter().map(Plugin::name).collect::<String>();
+        assert_eq!((names(&result).as_str(), &result.warnings), ("ABC", &Vec::new()));
+        assert_eq!(result.linked.iter().map(|f| &f.path).collect::<Vec<_>>(), [&drive.join("Maker"), &drive.join("More")]);
+        assert_eq!(count(std::slice::from_ref(&folder)), 3);
+
+        // Turned off and on again, it stays on its drive and in the list.
+        let b = &result.plugins[1];
+        let undo = toggle(&b.path, &b.root, true).unwrap().execute().unwrap();
+        assert!(drive.join("Maker_DISABLED").join("B.vst3").is_dir());
+        let off = look();
+        assert!(names(&off) == "ABC" && !off.plugins[1].enabled);
+        undo.execute().unwrap();
+        assert!(look().plugins[1].enabled && !drive.join("Maker_DISABLED").exists());
+
+        // One that was also added in Settings isn't listed twice.
+        let added = PluginFolder { path: drive.join("Maker"), kind: FolderKind::Custom, format: Format::Vst3 };
+        assert_eq!(names(&scan(&[folder.clone(), added], &mut MetaCache::default())), "ABC");
+
+        // This one would take in the plugin folder itself.
+        link(&base, &root.join("Everything"));
+        let result = look();
+        assert_eq!((names(&result).as_str(), result.warnings.len()), ("ABC", 1));
+    }
+
+    #[test]
+    fn a_plugin_enabled_in_both_folders_is_a_duplicate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (shared, own) = (tmp.path().join("shared"), tmp.path().join("own"));
+        for dir in [shared.join("Acme/A.vst3"), own.join("A.vst3"), own.join("B.vst3")] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let folder = |path: &Path, kind| PluginFolder { path: path.into(), kind, format: Format::Vst3 };
+        let look = |kind| {
+            let folders = [folder(&shared, kind), folder(&own, FolderKind::PerUser)];
+            copies(&scan(&folders, &mut MetaCache::default()).plugins)
+        };
+        let (a, b) = (shared.join("Acme/A.vst3"), own.join("A.vst3"));
+        assert_eq!(look(FolderKind::Shared), HashMap::from([(a.clone(), b.clone()), (b.clone(), a.clone())]));
+        assert!(look(FolderKind::Custom).is_empty(), "it may be for other DAWs");
+
+        // With a disabled copy beside it, that pair comes first.
+        let old = disabled_root(&shared).join("Acme/A.vst3");
+        fs::create_dir_all(&old).unwrap();
+        assert_eq!(look(FolderKind::Shared).get(&a), Some(&old));
+        fs::remove_dir_all(&old).unwrap();
+
+        // Disabling one of them settles it.
+        toggle(&b, &own, true).unwrap().execute().unwrap();
+        assert!(look(FolderKind::Shared).is_empty());
+
+        // The same copy twice, because one is a link.
+        fs::remove_dir_all(disabled_root(&own)).unwrap();
+        link(&a, &b);
+        assert!(look(FolderKind::Shared).is_empty());
     }
 }

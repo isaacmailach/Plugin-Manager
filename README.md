@@ -1,7 +1,7 @@
 # Plugin Manager
 
 See, search, enable, disable and repair your audio plugins on Windows, Mac and Linux.
-Windows is the main target. The Mac and Linux versions haven't been tried on a real studio computer yet.
+Windows is the main target. The Mac and Linux versions are in beta: they haven't been tried on a real studio computer yet.
 
 <!-- Slint's royalty-free license asks for this badge here, or for its AboutSlint widget in the app. -->
 <a href="https://slint.dev"><img src="packaging/made-with-slint.png" alt="Made with Slint" width="106"></a>
@@ -21,12 +21,14 @@ VST2 won't be supported. You choose which formats to scan the first time the app
 - **Lists your plugins** with manufacturer, category, version and VST version, where the plugin gives them.
   It all comes from the plugin files, so there's nothing to fill in.
 - **Enables and disables plugins** one at a time or in groups (Ctrl+click, Shift+click, Shift with the arrow keys, or Ctrl+A), by moving them to a folder such as `VST3_DISABLED` beside the real one. AAX uses Pro Tools' own `Plug-Ins (Unused)` folder.
-- **Finds and removes duplicates**, such as when an installer restores a plugin you disabled. You choose which copy to keep, for one plugin, the selected ones or all of them, and the other moves to the Recycle Bin.
+- **Finds and removes duplicates**, such as when an installer restores a plugin you disabled, or when one is installed both for all accounts and for yours. You choose which copy to keep, for one plugin, the selected ones or all of them, and the other moves to the Recycle Bin.
 - **Exports the list** as a spreadsheet file (CSV), with whatever search and filters are on.
 - **Finds and repairs locked plugins** (Windows): ones that only work for the account that installed them.
 - **Shows what needs attention** on one Issues page: locked plugins, folders with the wrong permissions, and duplicates.
 - **Offers its own updates** with an "Update available" button. On Windows it downloads and opens the new installer. The portable, Mac and Linux versions open the download page instead.
 - **Undoes** any of its changes from the History page. (On a Mac, a removed copy has to be dragged back from the Trash.)
+
+Links to folders elsewhere, such as on another drive, are followed. Plugins you disable there move to a folder beside the one the link leads to.
 
 It reads plugin files but **never loads them**, so it can't trigger iLok or other licence pop-ups.
 It only goes online to ask GitHub for its newest version, when it starts and once a day, and to download an update you choose.
@@ -76,6 +78,7 @@ On Linux you also need `libfontconfig1-dev` and `libxkbcommon-dev`.
 | `crates/core/src/clap.rs`, `lv2.rs` | The same for the formats with their own kind of description |
 | `crates/core/src/ops.rs` | The only changes the app can make to your files, and how each is reversed |
 | `crates/core/src/perms/rules.rs` | How it decides whether permissions are faulty |
+| `crates/core/src/instance.rs` | Keeping the app to one open window |
 | `crates/core/src/elevate.rs` | The administrator step |
 | `crates/core/src/update.rs` | Finding, checking and opening an update of the app |
 | `crates/app/ui` | How the interface looks ([Slint](https://slint.dev) files) |
