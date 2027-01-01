@@ -204,3 +204,11 @@ jobs:
           ls -l files/release-windows
           gh release create "v$version" files/release-windows/* --target "$GITHUB_SHA" \
             --title "Plugin Manager $version" --notes-file packaging/release-notes.md
+
+  # GitHub doesn't start other workflows for a release made by this one, so it's called here.
+  winget:
+    name: winget
+    needs: release
+    uses: ./.github/workflows/winget.yml
+    secrets:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}

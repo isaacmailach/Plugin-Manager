@@ -1,0 +1,48 @@
+name: Submit to winget
+
+# Asks Microsoft to list the latest release on winget. Runs after each release, and can be
+# started by hand from the Actions page. Microsoft still approves each version.
+#
+# It needs a secret called WINGET_TOKEN: a classic GitHub token with only "public_repo".
+# Without it, nothing is submitted.
+on:
+  workflow_call:
+    secrets:
+      WINGET_TOKEN:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: Submit
+    runs-on: windows-latest # Microsoft's tool only runs on Windows
+    timeout-minutes: 15
+    env:
+      WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Submit the latest release
+        shell: pwsh
+        run: |
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) {
+            Write-Host "::warning::Not submitted to winget, because the WINGET_TOKEN secret isn't set."
+            exit 0
+          }
+          $release = gh release view --json tagName,publishedAt,url,assets | ConvertFrom-Json
+          if ($LASTEXITCODE) { throw "Couldn't read the latest release" }
+          $setup = @($release.assets | Where-Object name -like '*-Windows-Setup.exe')
+          if ($setup.Count -ne 1) { throw "Expected one Windows installer, found $($setup.Count)" }
+
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          # The installer itself is a 32-bit program, so winget has to be told the app is 64-bit.
+          .\wingetcreate.exe update IsaacMailach.PluginManager `
+            --version $release.tagName.TrimStart('v') `
+            --urls "$($setup[0].url)|x64" `
+            --release-date $release.publishedAt.ToString('yyyy-MM-dd') `
+            --release-notes-url $release.url `
+            --submit
+          if ($LASTEXITCODE) { throw "Couldn't submit to winget" }
