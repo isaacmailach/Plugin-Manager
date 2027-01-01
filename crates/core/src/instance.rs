@@ -44,7 +44,7 @@ pub fn start(dir: &Path) -> Start {
 
 /// Brings a process's window to the front, and back if it was minimized.
 #[cfg(windows)]
-fn show_window(process: u32) -> bool {
+pub fn show_window(process: u32) -> bool {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic,

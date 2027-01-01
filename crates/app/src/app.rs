@@ -393,6 +393,41 @@ impl Ctx {
         yes
     }
 
+    /// Whether the app may close now. If changes are waiting to be applied, it asks first and
+    /// closes later. Windows doesn't come by here when it shuts down, so this never holds it up.
+    fn can_quit(&self) -> bool {
+        // Leaving halfway through a change would lose the record needed to undo it.
+        if self.api(|api| !api.get_busy().is_empty()).unwrap_or(false) {
+            return false;
+        }
+        if self.state.borrow().pending.is_empty() {
+            return true;
+        }
+        // Another question is open, or this one already.
+        if self.state.borrow().answer.is_none() {
+            self.spawn(|c| async move { c.ask_to_quit().await });
+        }
+        // It may have been closed from the taskbar.
+        #[cfg(windows)]
+        pm_core::instance::show_window(std::process::id());
+        #[cfg(not(windows))]
+        if let Some(ui) = self.ui.upgrade() {
+            ui.window().set_minimized(false);
+        }
+        false
+    }
+
+    async fn ask_to_quit(&self) {
+        let items = view::waiting(&self.state.borrow());
+        let (title, body) = match items.len() {
+            1 => ("Quit without applying your change?", "To keep it, choose Cancel, then Apply changes."),
+            _ => ("Quit without applying your changes?", "To keep them, choose Cancel, then Apply changes."),
+        };
+        if self.confirm(title, items, body, "Quit").await {
+            let _ = slint::quit_event_loop();
+        }
+    }
+
     async fn rescan(&self) {
         self.busy("Scanning your plugins…");
         let folders = self.state.borrow().folders();
@@ -819,9 +854,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let api = ui.global::<Api>();
     api.set_version(env!("CARGO_PKG_VERSION").into());
 
-    // Leaving halfway through a change would lose the record needed to undo it.
     let c = ctx.clone();
-    let can_quit = move || c.api(|api| api.get_busy().is_empty()).unwrap_or(true);
+    let can_quit = move || c.can_quit();
     let ok = can_quit.clone();
     api.on_quit(move || {
         if ok() {
@@ -1277,6 +1311,19 @@ mod tests {
         s.selection.replace(both.clone());
         s.tidy();
         assert!(view::group(&s).can_enable);
+    }
+
+    #[test]
+    fn what_waits_to_be_applied_is_listed() {
+        let (mut s, on, other) = state();
+        assert!(view::waiting(&s).is_empty());
+        s.tidy();
+        let all = s.shown.clone();
+        s.plan(&all, true);
+        s.plan(&[on], false);
+        assert!(!s.pending.contains(&other));
+        let said: Vec<String> = view::waiting(&s).iter().map(|i| format!("{} {}", i.detail, i.name)).collect();
+        assert_eq!(said, ["Disable A", "Enable B"]);
     }
 
     #[test]
