@@ -388,12 +388,17 @@ mod tests {
     }
 
     /// A link to a folder, as people make them to keep plugins on another drive.
+    #[cfg(unix)]
     fn link(target: &Path, at: &Path) {
-        #[cfg(unix)]
         std::os::unix::fs::symlink(target, at).unwrap();
-        // A junction, which needs no administrator.
-        #[cfg(windows)]
-        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(target).output().unwrap().status.success());
+    }
+    /// A junction, which needs no administrator.
+    #[cfg(windows)]
+    fn link(target: &Path, at: &Path) {
+        // It takes what follows a forward slash for an option.
+        let plain = |p: &Path| p.to_string_lossy().replace('/', "\\");
+        let done = std::process::Command::new("cmd").args(["/c", "mklink", "/J", &plain(at), &plain(target)]).output().unwrap();
+        assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
     }
 
     #[test]
