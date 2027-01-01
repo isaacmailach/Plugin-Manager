@@ -47,8 +47,8 @@ pub fn start(dir: &Path) -> Start {
 fn show_window(process: u32) -> bool {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GW_OWNER, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE,
-        SetForegroundWindow, ShowWindow,
+        EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic,
+        IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
     };
     use windows_sys::core::BOOL;
 
@@ -61,7 +61,14 @@ fn show_window(process: u32) -> bool {
             let search = &mut *(search as *mut Search);
             let mut owner = 0;
             GetWindowThreadProcessId(window, &mut owner);
-            if owner == search.process && IsWindowVisible(window) != 0 && GetWindow(window, GW_OWNER).is_null() {
+            // The window library has a window of its own that counts as visible but never shows.
+            // It's in front of a minimized one.
+            let real = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0;
+            if owner == search.process
+                && real
+                && IsWindowVisible(window) != 0
+                && GetWindow(window, GW_OWNER).is_null()
+            {
                 search.found = window;
                 return 0; // stop looking
             }
