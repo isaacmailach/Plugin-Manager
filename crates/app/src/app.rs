@@ -677,18 +677,16 @@ impl Ctx {
                 .collect()
         };
         let names: Vec<String> = jobs.iter().map(|j| j.0.clone()).collect();
-        let title = match names.len() {
+        let (title, what) = match names.len() {
             0 => return,
-            1 => "Repair plugin permissions?".to_string(),
-            n => format!("Repair permissions for {n} plugins?"),
+            1 => ("Repair plugin permissions?".to_string(), "The plugin gets the permissions of its folder."),
+            n => (format!("Repair permissions for {n} plugins?"), "The plugins get the permissions of their folder."),
         };
         let yes = self
             .confirm(
                 &title,
                 names.into_iter().map(named).collect(),
-                "Permissions set on the plugin itself are cleared, so it follows its folder. \
-                 The current ones are saved first and can be restored from History.\n\
-                 Close your DAW before continuing.",
+                &format!("{what} This can be undone from History.\nClose your DAW before continuing."),
                 "Repair",
             )
             .await;
@@ -702,9 +700,8 @@ impl Ctx {
             .confirm(
                 "Repair folder permissions?",
                 vec![named(path.display().to_string())],
-                "Every account can still use your plugins, but adding, replacing or deleting them needs \
-                 approval from an administrator, as Windows sets it up by default.\n\
-                 Plugins that follow the permissions of this folder change with it. This can be undone from History.",
+                "Every account can use the plugins, but only administrators can change them.\n\
+                 This can be undone from History.",
                 "Repair",
             )
             .await;
