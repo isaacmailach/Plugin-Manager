@@ -7,7 +7,7 @@
 
 use crate::app::{Choice, State};
 use pm_core::store::{ExtraFolder, HistoryEntry};
-use pm_core::{Field, FolderIssue, FolderKind, Format, Metadata, PermStatus, Plugin, Source};
+use pm_core::{Field, FolderIssue, FolderKind, Format, Metadata, PermStatus, Plugin, PluginFolder, Source};
 use std::path::PathBuf;
 
 pub fn requested() -> Option<i32> {
@@ -85,6 +85,20 @@ pub fn fill(s: &mut State) {
         old.meta.version = Field::new(version, Source::FileDetails);
         s.plugins.push(old);
     }
+    // The same plugin installed for every account and for this one.
+    for (name, version) in [("Cobalt Synth", "4.0.9"), ("Paperclip", "0.9.7"), ("Halftone Delay Mini", "")] {
+        let from = s.plugins.iter().find(|p| name.starts_with(&p.name())).unwrap().clone();
+        let own = PathBuf::from(r"C:\Users\sam\AppData\Local\Programs\Common\VST3");
+        let shared = Plugin { path: root.join(format!("{name}.vst3")), ..from.clone() };
+        if !s.plugins.iter().any(|p| p.path == shared.path) {
+            s.plugins.push(shared.clone());
+        }
+        let meta = Metadata { version: Field::new(version, Source::FileDetails), ..from.meta };
+        let path = own.join(shared.file_name());
+        s.plugins.push(Plugin { path, root: own, folder_kind: FolderKind::PerUser, meta, perm: PermStatus::NotChecked, ..shared });
+    }
+    s.linked = vec![PluginFolder { path: r"E:\Instruments\Ferrous".into(), kind: FolderKind::Shared, format: Format::Vst3 }];
+    s.existing = s.linked.iter().map(|f| f.path.clone()).collect();
     if std::env::args().any(|a| a == "--many") {
         add_many(s);
         s.settings.folders = vec![ExtraFolder { format: Format::Vst3, path: long_folder() }];
@@ -93,7 +107,7 @@ pub fn fill(s: &mut State) {
     let wanted = |kind: &str| only.as_deref().is_none_or(|o| o == kind);
     if !wanted("duplicates") {
         let copies = pm_core::scan::copies(&s.plugins);
-        s.plugins.retain(|p| p.enabled || !copies.contains_key(&p.path));
+        s.plugins.retain(|p| (p.enabled && p.folder_kind != FolderKind::PerUser) || !copies.contains_key(&p.path));
     }
     if wanted("locked") {
         s.issues = vec![FolderIssue {
@@ -131,7 +145,7 @@ fn long_folder() -> PathBuf {
 
 /// About 900 plugins, half of them AAX, with long names, missing details, duplicates and locked files.
 fn add_many(s: &mut State) {
-    let some: Vec<Plugin> = s.plugins.iter().filter(|p| p.enabled).cloned().collect();
+    let some: Vec<Plugin> = s.plugins.iter().filter(|p| p.enabled && p.folder_kind != FolderKind::PerUser).cloned().collect();
     let endings = ["", " Pro", " LE", " Vintage Channel Strip and Tape Machine Collection", " 2", " X"];
     let makers = ["Marlowe & Finch Acoustic Instruments Company, Ltd.", "Ferrous", "Ötzi Klangwerkstatt GmbH", ""];
     for i in 0..860 {

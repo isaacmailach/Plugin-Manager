@@ -88,11 +88,17 @@ pub fn op_name(op: &Op) -> String {
 }
 
 /// "Keep 2.1 (enabled), remove 2.0 (disabled)", for choosing between two copies. If the kept
-/// one also changes sides: "Disable 2.1, remove …".
+/// one also changes sides: "Disable 2.1, remove …". If both are enabled, it says who they're for.
 pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
+    let twice = kept.enabled && removed.enabled;
     let say = |p: &Plugin, note: &str| {
-        let state = if p.enabled { "enabled" } else { "disabled" };
+        let state = match p.enabled {
+            true if twice => whose(p),
+            true => "enabled",
+            false => "disabled",
+        };
         match text(&p.meta.version) {
+            v if v.is_empty() && twice => format!("the copy for {state}"),
             v if v.is_empty() => format!("the {state} copy"),
             v => format!("{v} ({state}{note})"),
         }
@@ -109,6 +115,11 @@ pub fn keeping(kept: &Plugin, removed: &Plugin, switching: bool) -> AskItem {
     };
     let detail = format!("{keep}, remove {}", say(removed, if newer { ", newer" } else { "" }));
     AskItem { name: kept.name().into(), detail: detail.into() }
+}
+
+/// Who can use a plugin, going by its folder.
+fn whose(p: &Plugin) -> &'static str {
+    if p.folder_kind == FolderKind::PerUser { "your account" } else { "all accounts" }
 }
 
 /// Whether the first is older or newer, or nothing if either version is missing.
@@ -132,8 +143,10 @@ pub fn resolving(s: &State) -> Vec<AskItem> {
         .into_iter()
         .map(|(kept, removed)| {
             let mut item = keeping(kept, removed, false);
-            if s.keep == Keep::Newer && compare_versions(kept, removed) == Some(Ordering::Equal) {
-                item.detail = format!("Same version ({}), keep the enabled copy", text(&kept.meta.version)).into();
+            let twice = kept.enabled && removed.enabled;
+            if (s.keep == Keep::Newer || twice) && compare_versions(kept, removed) == Some(Ordering::Equal) {
+                let which = if twice { format!("copy for {}", whose(kept)) } else { "enabled copy".into() };
+                item.detail = format!("Same version ({}), keep the {which}", text(&kept.meta.version)).into();
             }
             item
         })
@@ -223,7 +236,7 @@ pub fn group(s: &State) -> Group {
         count: s.selection.len() as i32,
         names: names.join("\n").into(),
         can_enable: chosen.iter().any(|p| {
-            !s.will_be_enabled(p) && !s.copies.get(&p.path).is_some_and(|c| s.selection.contains(c))
+            !s.will_be_enabled(p) && !s.in_the_way(p).is_some_and(|c| s.selection.contains(&c.path))
         }),
         can_disable: chosen.iter().any(|p| s.will_be_enabled(p)),
         locked: chosen.iter().filter(|p| p.perm.needs_repair()).count() as i32,
@@ -448,9 +461,12 @@ pub fn short_path(path: &str, share: f32) -> String {
 }
 
 fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
-    s.folders_of(format, s.settings.include_32bit)
-        .iter()
-        .map(|f| {
+    let linked = s.linked.iter().filter(|f| f.format == format && s.formats().contains(&format));
+    let own = s.folders_of(format, s.settings.include_32bit);
+    own.iter()
+        .map(|f| (f, false))
+        .chain(linked.map(|f| (f, true)))
+        .map(|(f, linked)| {
             let found = s.plugins.iter().filter(|p| p.root == f.path && p.format == format).count();
             let state = if found > 0 || s.existing.contains(&f.path) {
                 count(found, "plugin", "plugins")
@@ -458,6 +474,7 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
                 "folder missing".into()
             };
             let note = match f.kind {
+                _ if linked => format!("Linked folder, {state}"),
                 FolderKind::Shared => format!("All accounts, {state}"),
                 FolderKind::PerUser => format!("Your account, {state}"),
                 // Its remove button already says that it was added.
@@ -468,7 +485,7 @@ fn folder_rows(s: &State, format: Format) -> Vec<FolderRow> {
                 parent: split_path(&f.path).0,
                 last: split_path(&f.path).1,
                 note: note.into(),
-                removable: f.kind == FolderKind::Custom,
+                removable: f.kind == FolderKind::Custom && !linked,
             }
         })
         .collect()
@@ -510,6 +527,10 @@ fn details(p: &Plugin, other: Option<&Plugin>) -> Details {
     let copy = other.map_or(String::new(), |o| {
         let state = if o.enabled { "enabled" } else { "disabled" };
         match text(&o.meta.version) {
+            v if o.enabled && p.enabled => {
+                let version = if v.is_empty() { "Its version is unknown.".into() } else { format!("That copy is version {v}.") };
+                format!("Also enabled for {}. {version}", whose(o))
+            }
             v if v.is_empty() => format!("The other copy is {state}. Its version is unknown."),
             v => format!("The other copy is version {v}, {state}."),
         }
@@ -560,9 +581,13 @@ mod tests {
             perm: PermStatus::Ok,
         };
         let (on, off) = (add(true, "3.10"), add(false, "3.9"));
-        let say = |a, b, switching| keeping(a, b, switching).detail.to_string();
+        let say = |a: &Plugin, b: &Plugin, switching| keeping(a, b, switching).detail.to_string();
         assert_eq!(say(&on, &off, true), "Disable 3.10, remove 3.9 (disabled)");
         assert_eq!(say(&off, &on, false), "Keep 3.9 (disabled), remove 3.10 (enabled, newer)");
+        // Both enabled, in different folders.
+        let own = |version| Plugin { folder_kind: FolderKind::PerUser, ..add(true, version) };
+        assert_eq!(say(&on, &own("3.9"), false), "Keep 3.10 (all accounts), remove 3.9 (your account)");
+        assert_eq!(say(&own(""), &on, false), "Keep the copy for your account, remove 3.10 (all accounts)");
         assert_eq!(say(&add(false, ""), &on, true), "Enable the disabled copy, remove 3.10 (enabled)");
     }
 

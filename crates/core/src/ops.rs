@@ -15,10 +15,23 @@ pub enum Op {
     RepairPlugin { root: PathBuf, path: PathBuf },
     RepairFolder { root: PathBuf },
     RestorePermissions { root: PathBuf, backups: Vec<AclBackup> },
-    /// Move one of a plugin's two copies to the Recycle Bin. `kept` is the other one.
-    Recycle { root: PathBuf, path: PathBuf, kept: PathBuf },
+    /// Move one of a plugin's two copies to the Recycle Bin. `kept` is the other one, and
+    /// `kept_root` its folder if that's another one.
+    Recycle {
+        root: PathBuf,
+        path: PathBuf,
+        kept: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept_root: Option<PathBuf>,
+    },
     /// Bring a copy back from the Recycle Bin.
-    Restore { root: PathBuf, path: PathBuf, kept: PathBuf },
+    Restore {
+        root: PathBuf,
+        path: PathBuf,
+        kept: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept_root: Option<PathBuf>,
+    },
     /// All of these in order. If one fails, the earlier ones are reversed.
     Steps(Vec<Op>),
     /// From a newer version of the app. It's kept in the history as it is, but never carried out.
@@ -71,7 +84,7 @@ pub type OpResult = Result<Op, OpError>;
 
 /// The same, when the plugin has a second copy on the other side: that one makes way.
 pub fn toggle_replacing(path: &Path, root: &Path, enabled: bool, other: &Path) -> Option<Op> {
-    let recycle = Op::Recycle { root: root.into(), path: other.into(), kept: path.into() };
+    let recycle = Op::Recycle { root: root.into(), path: other.into(), kept: path.into(), kept_root: None };
     Some(Op::Steps(vec![recycle, toggle(path, root, enabled)?]))
 }
 
@@ -122,15 +135,25 @@ impl Op {
             Op::RestorePermissions { root, backups } => {
                 clean(root) && backups.iter().all(|b| b.path == *root || within(root, &b.path))
             }
-            // Only ever removes a plugin that has another copy on the other side.
-            Op::Recycle { root, path, kept } | Op::Restore { root, path, kept } => {
-                let off = disabled_root(root);
+            // Only ever removes a plugin that has another copy: on the other side, or enabled in
+            // another folder.
+            Op::Recycle { root, path, kept, kept_root } | Op::Restore { root, path, kept, kept_root } => {
+                let off = |root: &Path, path: &Path| path.starts_with(disabled_root(root));
                 clean(root)
                     && Format::of(path).is_some()
                     && same_name(path, kept)
                     && within(root, path)
-                    && within(root, kept)
-                    && path.starts_with(&off) != kept.starts_with(&off)
+                    && match kept_root {
+                        None => within(root, kept) && off(root, path) != off(root, kept),
+                        Some(other) => {
+                            clean(other)
+                                && within(other, kept)
+                                && !off(root, path)
+                                && !off(other, kept)
+                                && !root.starts_with(other)
+                                && !other.starts_with(root)
+                        }
+                    }
             }
             Op::Steps(_) => true, // each step is checked when its turn comes
             Op::Unknown(_) => return Err(newer()),
@@ -159,18 +182,33 @@ impl Op {
                     _ => Op::RepairFolder { root: root.clone() },
                 })
             }
-            Op::Recycle { root, path, kept } => {
+            Op::Recycle { root, path, kept, kept_root } => {
                 fs::symlink_metadata(kept).map_err(|e| OpError::from_io(e, kept))?;
+                // If one is a link to the other, there's only one copy.
+                let real = |p: &Path| p.canonicalize().map_err(|e| OpError::from_io(e, p));
+                if kept_root.is_some() && real(path)? == real(kept)? {
+                    return Err(OpError::new(ErrorKind::Other, "Both are the same file, so it was not removed."));
+                }
                 recycle::remove(path)?;
                 tidy(root, path);
-                Ok(Op::Restore { root: root.clone(), path: path.clone(), kept: kept.clone() })
+                Ok(Op::Restore {
+                    root: root.clone(),
+                    path: path.clone(),
+                    kept: kept.clone(),
+                    kept_root: kept_root.clone(),
+                })
             }
-            Op::Restore { root, path, kept } => {
+            Op::Restore { root, path, kept, kept_root } => {
                 refuse_existing(path)?;
                 let restored = recycle::restore(path);
                 tidy(root, path); // the folder made for it, if it didn't come back
                 restored?;
-                Ok(Op::Recycle { root: root.clone(), path: path.clone(), kept: kept.clone() })
+                Ok(Op::Recycle {
+                    root: root.clone(),
+                    path: path.clone(),
+                    kept: kept.clone(),
+                    kept_root: kept_root.clone(),
+                })
             }
             Op::Steps(steps) => run_steps(steps),
             Op::Unknown(_) => Err(newer()),
@@ -356,7 +394,7 @@ mod tests {
     #[test]
     fn keeping_one_copy_can_be_undone() {
         let (_tmp, root, new, old) = two_copies();
-        let op = Op::Recycle { root: root.clone(), path: new.clone(), kept: old.clone() };
+        let op = Op::Recycle { root: root.clone(), path: new.clone(), kept: old.clone(), kept_root: None };
         let undo = op.execute().unwrap();
         assert!(!new.exists() && old.exists());
         undo.execute().unwrap();
@@ -367,7 +405,7 @@ mod tests {
     #[test]
     fn a_failed_replacement_puts_the_other_copy_back() {
         let (_tmp, root, new, old) = two_copies();
-        let recycle = Op::Recycle { root: root.clone(), path: old.clone(), kept: new.clone() };
+        let recycle = Op::Recycle { root: root.clone(), path: old.clone(), kept: new.clone(), kept_root: None };
         let missing = toggle(&root.join("Gone.aaxplugin"), &root, true).unwrap();
         let err = Op::Steps(vec![recycle, missing]).execute().unwrap_err();
         assert_eq!(err.kind, ErrorKind::NotFound);
@@ -381,10 +419,61 @@ mod tests {
         fs::create_dir_all(&other).unwrap();
         fs::remove_dir_all(&old).unwrap();
         for kept in [&old, &new, &other] {
-            let op = Op::Recycle { root: root.clone(), path: new.clone(), kept: kept.clone() };
+            let op = Op::Recycle { root: root.clone(), path: new.clone(), kept: kept.clone(), kept_root: None };
             assert!(op.execute().is_err(), "{op:?}");
         }
         assert!(new.exists());
+    }
+
+    /// The same plugin, enabled for every account and for just one.
+    #[test]
+    fn a_copy_in_another_folder_can_go() {
+        let tmp = crate::recycle::test_folder();
+        let (shared, own) = (tmp.path().join("shared/VST3"), tmp.path().join("own/VST3"));
+        let (a, b) = (shared.join("Acme/A.vst3"), own.join("A.vst3"));
+        for (path, text) in [(&a, "shared"), (&b, "own")] {
+            fs::create_dir_all(path.join("Contents")).unwrap();
+            fs::write(path.join("Contents/version"), text).unwrap();
+        }
+        let op = |kept: &Path, kept_root: &Path| Op::Recycle {
+            root: own.clone(),
+            path: b.clone(),
+            kept: kept.into(),
+            kept_root: Some(kept_root.into()),
+        };
+        // Not if the one that stays is missing, disabled, the same one, or outside its folder.
+        for (kept, root) in [
+            (shared.join("Gone/A.vst3"), &shared),
+            (disabled_root(&shared).join("A.vst3"), &shared),
+            (b.clone(), &own),
+            (b.clone(), &shared),
+        ] {
+            assert!(op(&kept, root).execute().is_err(), "{kept:?}");
+        }
+        assert!(a.exists() && b.exists());
+
+        let done = op(&a, &shared).execute();
+        assert_eq!((version(&a).as_str(), b.exists()), ("shared", false));
+        if crate::recycle::CAN_RESTORE {
+            done.unwrap().execute().unwrap();
+            assert_eq!(version(&b), "own");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_the_only_copy_does_not_count_as_another() {
+        let (tmp, root, plugin) = setup();
+        let own = tmp.path().join("own");
+        std::os::unix::fs::symlink(&root, &own).unwrap();
+        let op = Op::Recycle {
+            root: own.clone(),
+            path: own.join("Acme/Comp.vst3"),
+            kept: plugin.clone(),
+            kept_root: Some(root),
+        };
+        assert!(op.execute().unwrap_err().message.contains("same file"));
+        assert!(plugin.exists());
     }
 
     #[test]

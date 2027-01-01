@@ -24,6 +24,19 @@ pub fn may_remove(disabled_root: &Path) -> bool {
     disabled_root.file_name().is_none_or(|name| name != AAX_UNUSED)
 }
 
+/// Where a link to a folder leads, without the `\\?\` that Windows puts in front.
+pub fn link_target(link: &Path) -> std::io::Result<PathBuf> {
+    let real = link.canonicalize()?;
+    let text = real.to_string_lossy();
+    Ok(match text.strip_prefix(r"\\?\") {
+        Some(rest) if cfg!(windows) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}").into(),
+            None => rest.into(),
+        },
+        _ => real,
+    })
+}
+
 /// Folders the user may not add: a drive root has no name to build a disabled folder
 /// from, and a disabled folder would list its plugins twice.
 /// Two formats may share a folder, because each only looks for its own files.

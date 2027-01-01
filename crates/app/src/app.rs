@@ -30,9 +30,12 @@ pub struct State {
     pub issues: Vec<FolderIssue>,
     /// The plugin folders that exist. Checking takes long on a drive that's asleep, so only a scan does.
     pub existing: HashSet<PathBuf>,
-    /// For plugins with an enabled and a disabled copy, where the other one is.
+    /// Folders elsewhere that links in the plugin folders lead to.
+    pub linked: Vec<PluginFolder>,
+    /// For plugins with two copies, where the other one is. One of them is disabled, or they're
+    /// both enabled in different folders.
     pub copies: HashMap<PathBuf, PathBuf>,
-    /// While resolving duplicates: the enabled copy of each pair, and which copies to keep.
+    /// While resolving duplicates: one copy of each pair, the enabled one, and which copies to keep.
     pub resolving: Vec<PathBuf>,
     pub keep: Keep,
     /// Plugins whose switch has been flipped but not applied.
@@ -95,6 +98,7 @@ impl State {
             scanned: false,
             issues: Vec::new(),
             existing: HashSet::new(),
+            linked: Vec::new(),
             copies: HashMap::new(),
             resolving: Vec::new(),
             keep: Keep::Newer,
@@ -141,6 +145,7 @@ impl State {
         self.scanned = true;
         self.issues = result.folder_issues;
         self.existing = result.folders;
+        self.linked = result.linked;
         self.copies = scan::copies(&self.plugins);
         let known: HashSet<&PathBuf> = self.plugins.iter().map(|p| &p.path).collect();
         self.pending.retain(|p| known.contains(p));
@@ -158,9 +163,14 @@ impl State {
         self.selection.replace(still);
     }
 
-    /// The plugin's other copy, if it has both an enabled and a disabled one.
+    /// The plugin's other copy, if it has one.
     pub fn other_copy(&self, p: &Plugin) -> Option<&Plugin> {
         self.find(self.copies.get(&p.path)?)
+    }
+
+    /// The other copy, if it's in the place this one would move to when enabled or disabled.
+    pub fn in_the_way(&self, p: &Plugin) -> Option<&Plugin> {
+        self.other_copy(p).filter(|o| o.enabled != p.enabled)
     }
 
     /// Selected plugins whose other copy could go. Selecting both copies doesn't say which.
@@ -170,10 +180,14 @@ impl State {
         chosen.into_iter().filter(lone).collect()
     }
 
-    /// The enabled copy of each plugin that also has a disabled one.
+    /// One copy of each plugin that has two: the enabled one, or the one for every account.
     pub fn duplicated(&self) -> Vec<PathBuf> {
-        let twice = self.plugins.iter().filter(|p| p.enabled && self.copies.contains_key(&p.path));
-        twice.map(|p| p.path.clone()).collect()
+        let first = |p: &Plugin| match self.other_copy(p) {
+            Some(other) if other.enabled => p.enabled && p.folder_kind != FolderKind::PerUser,
+            Some(_) => p.enabled,
+            None => false,
+        };
+        self.plugins.iter().filter(|p| first(p)).map(|p| p.path.clone()).collect()
     }
 
     /// The copies that stay, and those that go, with the current choice.
@@ -181,7 +195,9 @@ impl State {
         let pairs = self.resolving.iter().filter_map(|p| self.find(p)).filter_map(|p| Some((p, self.other_copy(p)?)));
         pairs
             .map(|(on, off)| {
-                let keep_off = match self.keep {
+                // With both enabled, the newer one is the only choice that means something.
+                let keep = if off.enabled { Keep::Newer } else { self.keep };
+                let keep_off = match keep {
                     Keep::Newer => view::compare_versions(on, off) == Some(Ordering::Less),
                     Keep::Enabled => false,
                     Keep::Disabled => true,
@@ -211,14 +227,14 @@ impl State {
     fn plan(&mut self, paths: &[PathBuf], enable: bool) {
         let paths: HashSet<&PathBuf> = paths.iter().collect();
         for p in self.plugins.iter().filter(|p| paths.contains(&p.path)) {
-            let other = self.copies.get(&p.path);
+            let other = self.in_the_way(p).map(|o| o.path.clone());
             // Enabling both copies means the enabled one stays, not that an old one replaces it.
-            let already = enable && other.is_some_and(|c| paths.contains(c));
+            let already = enable && other.as_ref().is_some_and(|c| paths.contains(c));
             if p.enabled == enable || already {
                 self.pending.remove(&p.path);
             } else {
                 if let Some(c) = other {
-                    self.pending.remove(c); // only one of them can end up there
+                    self.pending.remove(&c); // only one of them can end up there
                 }
                 self.pending.insert(p.path.clone());
             }
@@ -472,7 +488,7 @@ impl Ctx {
     async fn apply(&self) {
         let replacing: Vec<PathBuf> = {
             let s = self.state.borrow();
-            s.pending.iter().filter(|p| s.copies.contains_key(*p)).cloned().collect()
+            s.pending.iter().filter(|p| s.find(p).is_some_and(|p| s.in_the_way(p).is_some())).cloned().collect()
         };
         if !self.confirm_removal(&replacing, true).await {
             return;
@@ -485,7 +501,7 @@ impl Ctx {
             let jobs = chosen
                 .iter()
                 .filter_map(|p| {
-                    let op = match s.other_copy(p) {
+                    let op = match s.in_the_way(p) {
                         Some(other) => toggle_replacing(&p.path, &p.root, p.enabled, &other.path),
                         None => toggle(&p.path, &p.root, p.enabled),
                     };
@@ -534,7 +550,13 @@ impl Ctx {
             return;
         }
         let (title, body) = removal_text(count);
-        let options: Vec<slint::SharedString> = Keep::ALL.iter().map(|k| k.label().into()).collect();
+        // Nothing to choose if they're all enabled twice.
+        let choice = {
+            let s = self.state.borrow();
+            s.resolved().iter().any(|(a, b)| a.enabled != b.enabled)
+        };
+        let options: Vec<slint::SharedString> =
+            Keep::ALL.iter().filter(|_| choice).map(|k| k.label().into()).collect();
         self.api(|api| {
             api.set_ask_choice(0);
             api.set_ask_options(ModelRc::new(VecModel::from(options)));
@@ -573,7 +595,12 @@ impl Ctx {
             let pairs = paths.iter().filter_map(|p| s.find(p)).filter_map(|p| Some((p, s.other_copy(p)?)));
             pairs
                 .map(|(p, other)| {
-                    let op = Op::Recycle { root: p.root.clone(), path: other.path.clone(), kept: p.path.clone() };
+                    let op = Op::Recycle {
+                        root: other.root.clone(),
+                        path: other.path.clone(),
+                        kept: p.path.clone(),
+                        kept_root: (other.root != p.root).then(|| p.root.clone()),
+                    };
                     (p.name(), op)
                 })
                 .collect()
@@ -1219,6 +1246,37 @@ mod tests {
         // Whatever is searched for, all of them count.
         s.search = "B".into();
         assert_eq!(s.duplicated(), [on]);
+    }
+
+    #[test]
+    fn a_plugin_enabled_twice_is_one_duplicate() {
+        let (mut s, on, _) = state();
+        let own = std::env::temp_dir().join("own");
+        s.plugins.truncate(1);
+        let mut second = s.plugins[0].clone();
+        (second.path, second.root, second.folder_kind) = (own.join("A.vst3"), own, FolderKind::PerUser);
+        let second_path = second.path.clone();
+        s.plugins.push(second);
+        s.copies = scan::copies(&s.plugins);
+        s.resolving = s.duplicated();
+        assert_eq!(s.resolving, [on.clone()], "listed once");
+        // Whatever is chosen, the newer one stays, and otherwise the one for every account.
+        for keep in Keep::ALL {
+            s.keep = keep;
+            s.plugins[1].meta.version = None;
+            assert_eq!(s.resolved()[0].0.path, on);
+            for (i, v) in [(0, "1.9"), (1, "1.10")] {
+                s.plugins[i].meta.version = pm_core::Field::new(v, pm_core::Source::FileDetails);
+            }
+            assert_eq!(s.resolved()[0].0.path, second_path);
+        }
+        // They don't get in each other's way, so both can be disabled.
+        let both = [on, second_path];
+        s.plan(&both, false);
+        assert_eq!(s.pending.len(), 2);
+        s.selection.replace(both.clone());
+        s.tidy();
+        assert!(view::group(&s).can_enable);
     }
 
     #[test]

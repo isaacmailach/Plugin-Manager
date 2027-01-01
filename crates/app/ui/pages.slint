@@ -74,7 +74,7 @@ export component IssuesPage inherits Page {
         title: "Duplicates";
         VerticalLayout {
             spacing: Theme.rows;
-            Paragraph { text: "These plugins have an enabled and a disabled copy."; }
+            Paragraph { text: "These plugins have a second copy, either disabled or in another folder."; }
             Box {
                 BoxRow {
                     title: Api.duplicated == 1 ? "1 plugin" : Api.duplicated + " plugins";

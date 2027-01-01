@@ -67,6 +67,8 @@ jobs:
           icacls $plugin /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "${env:USERNAME}:(OI)(CI)F"
           $app = Start-Process target\release\plugin-manager.exe -PassThru
           Start-Sleep 12
+          $second = Start-Process target\release\plugin-manager.exe -PassThru
+          if (-not $second.WaitForExit(8000)) { throw "The app opened a second window" }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
