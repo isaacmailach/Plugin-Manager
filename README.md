@@ -48,7 +48,13 @@ Nothing here is specific to a manufacturer, and anything not found is left blank
 
 ## Get it
 
-Download it from the [Releases page](../../releases/latest). On Windows, `Setup.exe` installs the app and
+On Windows, you can install it with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
+
+```
+winget install IsaacMailach.PluginManager
+```
+
+Or download it from the [Releases page](../../releases/latest). On Windows, `Setup.exe` installs the app and
 `Portable.exe` runs without installing. The app isn't signed, so Windows and Mac may warn you the first time.
 The Mac version needs Apple Silicon.
 
