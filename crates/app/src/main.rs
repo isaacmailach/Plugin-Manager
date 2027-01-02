@@ -4,6 +4,8 @@
 mod app;
 #[cfg(debug_assertions)]
 mod demo;
+#[cfg(windows)]
+mod icon;
 mod selection;
 mod update;
 mod view;
