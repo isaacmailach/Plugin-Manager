@@ -3694,10 +3694,12 @@ dependencies = [
  "futures-channel",
  "open",
  "pm-core",
+ "raw-window-handle",
  "rfd",
  "slint",
  "slint-build",
  "tempfile",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 
@@ -4495,6 +4497,7 @@ dependencies = [
  "i-slint-renderer-software",
  "once_cell",
  "pin-weak",
+ "raw-window-handle",
  "slint-macros",
  "vtable",
 ]

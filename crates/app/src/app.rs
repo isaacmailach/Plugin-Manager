@@ -1144,6 +1144,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
         c.spawn(|c| async move { c.rescan().await });
     });
 
+    #[cfg(windows)]
+    {
+        let weak = ui.as_weak();
+        ui.on_scaled(move || crate::icon::set(weak.unwrap().window()));
+        // The window isn't there until the app runs.
+        let _ = ui.as_weak().upgrade_in_event_loop(|ui| crate::icon::set(ui.window()));
+    }
+
     #[cfg(debug_assertions)]
     if let Some(page) = crate::demo::requested() {
         crate::demo::fill(&mut ctx.state.borrow_mut());

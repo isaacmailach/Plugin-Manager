@@ -19,7 +19,11 @@ export component App inherits Window {
     // Normally the system decides; the demo uses this to check both.
     public function use-dark() { Palette.color-scheme = ColorScheme.dark; }
     title: "Plugin Manager";
-    icon: @image-url("../assets/icon.png");
+    icon: @image-url("../assets/icon.png");     // Windows gets sharper ones from icon.rs
+    // It has moved to a monitor with other scaling.
+    callback scaled();
+    property <float> scale: 1px / 1phx;
+    changed scale => { root.scaled(); }
     preferred-width: 1180px;
     preferred-height: 740px;
     min-width: 820px;
