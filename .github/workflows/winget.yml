@@ -3,8 +3,10 @@ name: Submit to winget
 # Asks Microsoft to list the latest release on winget. Runs after each release, and can be
 # started by hand from the Actions page. Microsoft still approves each version.
 #
-# It needs a secret called WINGET_TOKEN: a classic GitHub token with only "public_repo".
-# Without it, nothing is submitted.
+# It needs a secret called WINGET_TOKEN: a classic GitHub token with "public_repo" and
+# "workflow". Without "workflow", it stops with "could not be synced" whenever Microsoft has
+# changed its own workflows, until you click "Sync fork" on your copy of winget-pkgs.
+# Without the secret, nothing is submitted.
 on:
   workflow_call:
     secrets:
